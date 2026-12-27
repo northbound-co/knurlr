@@ -684,11 +684,14 @@ impl Knurlr {
                     .child(
                         Button::new("make")
                             .primary()
-                            .large()
                             .w_full()
+                            .h(px(44.))
+                            .px_4()
+                            .text_sm()
+                            .font_weight(FontWeight::BOLD)
                             .label(match generator {
                                 Some(generator) => generator.button.clone().unwrap_or_else(|| {
-                                    format!("Make {}", generator.title(&self.values))
+                                    format!("Make {}", sentence(&generator.title(&self.values)))
                                 }),
                                 None => "Make".into(),
                             })
@@ -773,6 +776,18 @@ impl Render for Knurlr {
                     .child(self.settings(cx)),
             )
     }
+}
+
+/// "M3 x 10 Socket Head" becomes "M3 x 10 socket head", so only the start of a button is capitalized.
+fn sentence(title: &str) -> String {
+    let words = title.split(' ').map(|word| {
+        if word.chars().skip(1).any(|letter| letter.is_lowercase()) {
+            word.to_lowercase()
+        } else {
+            word.to_owned()
+        }
+    });
+    words.collect::<Vec<_>>().join(" ")
 }
 
 /// Keeps the window above Plasticity.
