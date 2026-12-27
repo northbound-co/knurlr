@@ -167,7 +167,7 @@ return {
 pub fn make(script: &str, name: &str, edits: bool) -> Answer<()> {
     let name_text = serde_json::to_string(name).context("That name can't be used")?;
     let finish = if edits {
-        "selection.clear();".to_owned()
+        "selection.clear();\nselection.add(__bodies);".to_owned()
     } else {
         format!(
             "scene.rename(__bodies, {name_text});\nselection.clear();\nselection.add(__bodies);"
