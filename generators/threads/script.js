@@ -1,6 +1,9 @@
 // Threads the round walls you've selected. The outside of a peg gets bolt threads, the inside of a hole gets tapped.
 const walls = pickedWalls();
-if (!walls.length) ask("Click a round wall in Plasticity");
+if (!walls.length) {
+    ask(selection.solids.length ? "You've got the whole part selected. Click it again to pick just the round wall."
+        : "Click a round wall in Plasticity");
+}
 const round = value => Math.round(value * 100) / 100;
 
 // A hole drilled for M8 is about 6.8 mm wide, so holes match on the drill size and pegs on the full size.
