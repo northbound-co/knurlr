@@ -208,7 +208,15 @@ mod tests {
                             wrong.push(name);
                         }
                     }
-                    Err(problem) => println!("{name}: {problem:?}"),
+                    // A generator may turn down a size on purpose. Anything else is a bug.
+                    Err(super::Problem::Said(why))
+                        if ["start at", "too short"]
+                            .iter()
+                            .any(|ours| why.contains(ours)) =>
+                    {
+                        println!("{name}: {why}")
+                    }
+                    Err(problem) => wrong.push(format!("{name}: {problem:?}")),
                 }
             }
         }

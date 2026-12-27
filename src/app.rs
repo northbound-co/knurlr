@@ -19,12 +19,13 @@ use std::{sync::Arc, time::Duration, time::SystemTime};
 
 type Choices = SelectState<SearchableVec<SharedString>>;
 
-const BRASS: u32 = 0xE0A84A;
+const VIOLET: u32 = 0x7C5CE6;
+const LAVENDER: u32 = 0xB09CFF;
 
-/// Machine shop colors: dark iron, with brass for the things you press.
+/// Machine shop colors: dark iron, with violet for the things you press.
 pub fn paint_theme(cx: &mut App) {
     Theme::update(cx, |theme| {
-        let brass: Hsla = rgb(BRASS).into();
+        let violet: Hsla = rgb(VIOLET).into();
         theme.background = rgb(0x17181A).into();
         theme.title_bar = rgb(0x1D1F22).into();
         theme.title_bar_border = rgb(0x2B2E33).into();
@@ -33,15 +34,15 @@ pub fn paint_theme(cx: &mut App) {
         theme.foreground = rgb(0xE6E4DF).into();
         theme.muted_foreground = rgb(0x9A9EA5).into();
         theme.popover = rgb(0x212428).into();
-        theme.ring = brass;
-        theme.primary = brass;
-        theme.primary_hover = rgb(0xECB85F).into();
-        theme.primary_active = rgb(0xC98F33).into();
-        theme.primary_foreground = rgb(0x1B1407).into();
-        theme.button_primary = brass;
-        theme.button_primary_hover = rgb(0xECB85F).into();
-        theme.button_primary_active = rgb(0xC98F33).into();
-        theme.button_primary_foreground = rgb(0x1B1407).into();
+        theme.ring = violet;
+        theme.primary = violet;
+        theme.primary_hover = rgb(0x8D70F0).into();
+        theme.primary_active = rgb(0x6A4BD0).into();
+        theme.primary_foreground = rgb(0xFFFFFF).into();
+        theme.button_primary = violet;
+        theme.button_primary_hover = rgb(0x8D70F0).into();
+        theme.button_primary_active = rgb(0x6A4BD0).into();
+        theme.button_primary_foreground = rgb(0xFFFFFF).into();
     });
 }
 
@@ -408,10 +409,9 @@ impl Knurlr {
 
     fn view(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity();
+        // Measured off the preview mesh, which cuts corners on round things by a hair.
         let size = self.model.as_ref().map(|model| {
-            let [x, y, z] = model
-                .size
-                .map(|meters| (meters * 100_000.0).round() / 100.0);
+            let [x, y, z] = model.size.map(|meters| (meters * 10_000.0).round() / 10.0);
             format!("{x} × {y} × {z} mm")
         });
         div()
@@ -636,6 +636,12 @@ impl Render for Knurlr {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            // Clicking anything that doesn't want the keyboard lets go of the last field.
+            .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                if !window.default_prevented() {
+                    window.blur(cx);
+                }
+            })
             .child(
                 TitleBar::new().child(
                     div()
@@ -671,7 +677,7 @@ impl Render for Knurlr {
                                 .ghost()
                                 .xsmall()
                                 .label("Stay on top")
-                                .when(self.pinned, |pin| pin.text_color(cx.theme().primary))
+                                .when(self.pinned, |pin| pin.text_color(rgb(LAVENDER)))
                                 .checked(self.pinned)
                                 .on_click(cx.listener(|this, on: &bool, window, cx| {
                                     this.pinned = *on;
