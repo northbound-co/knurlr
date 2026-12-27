@@ -2,12 +2,21 @@
 
 One-click part generators for [Plasticity](https://www.plasticity.xyz/). Pick your settings, spin the preview around, hit **Make**, and the part lands in your open document as a real solid.
 
-## Running it
+![Knurlr showing an M3 socket head screw](https://raw.githubusercontent.com/nrthbound/knurlr/main/assets/screenshot.jpg)
 
-1. Use a Plasticity build with the MCP server (27.1 beta or later).
-2. Turn on **Preferences > Network > MCP Server**.
-3. `cargo run --release`
+## Getting it (Windows)
 
+1. Use a Plasticity build with the MCP server (27.1 beta or later), and turn on **Preferences > Network > MCP Server**.
+2. Download the zip from [Releases](https://github.com/nrthbound/knurlr/releases/latest) and unzip it.
+3. Run `knurlr.exe`. Keep the `generators` folder next to it.
+
+Knurlr isn't signed, so Windows may warn you the first time you open it.
+
+Head and thread sizes follow the common metric standards, but measure one before you print a whole batch.
+
+## Building it yourself
+
+`cargo run --release`
 ## Making your own generator
 
 A generator is a folder inside `generators`:
