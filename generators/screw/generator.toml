@@ -1,0 +1,51 @@
+name = "Screw"
+title = "{size} x {length} {head}"
+made_for = "27.1.0-beta8"
+uses = ["fasteners.js"]
+
+[[setting]]
+id = "size"
+label = "Size"
+type = "choice"
+options = ["M2", "M2.5", "M3", "M4", "M5", "M6", "M8", "M10", "M12"]
+default = "M3"
+
+[[setting]]
+id = "length"
+label = "Length"
+type = "number"
+unit = "mm"
+min = 2
+max = 200
+step = 1
+default = 10
+
+[[setting]]
+id = "head"
+label = "Head"
+type = "choice"
+options = ["Socket Head", "Button Head", "Flat Head", "Hex Head"]
+default = "Socket Head"
+
+[[setting]]
+id = "knurl"
+label = "Knurled head"
+type = "switch"
+default = true
+show_if = { head = "Socket Head" }
+
+[[setting]]
+id = "threads"
+label = "Real threads"
+type = "switch"
+default = true
+
+[[setting]]
+id = "clearance"
+label = "Print clearance"
+type = "number"
+unit = "mm"
+min = 0
+max = 1
+step = 0.05
+default = 0
