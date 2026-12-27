@@ -25,3 +25,7 @@ generators/
 - To stop with a message, `throw new Error("Too short")`.
 
 The preview updates when you save a script, so you can keep both open side by side.
+
+## License
+
+[MIT](LICENSE). Have fun with it.
