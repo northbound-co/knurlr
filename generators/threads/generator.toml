@@ -7,10 +7,11 @@ edits = true
 button = "Thread it"
 
 [[setting]]
-id = "auto"
-label = "Pick the pitch for me"
-type = "switch"
-default = true
+id = "thread"
+label = "Thread"
+type = "choice"
+options = ["Coarse (standard)", "Fine", "Custom pitch"]
+default = "Coarse (standard)"
 
 [[setting]]
 id = "pitch"
@@ -21,7 +22,7 @@ min = 0.2
 max = 10
 step = 0.05
 default = 1
-show_if = { auto = false }
+show_if = { thread = "Custom pitch" }
 
 [[setting]]
 id = "whole"

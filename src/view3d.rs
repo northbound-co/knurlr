@@ -30,6 +30,8 @@ pub struct Model {
     pub faults: u64,
     /// What the generator had to say about it, like "8 mm wall, threaded for M8".
     pub told: Vec<String>,
+    /// What you should know before you make it, like "An M8 bolt just slides through this hole".
+    pub warned: Vec<String>,
 }
 
 impl Model {

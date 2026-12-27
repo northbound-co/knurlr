@@ -5,20 +5,29 @@ const round = value => Math.round(value * 100) / 100;
 
 // A hole drilled for M8 is about 6.8 mm wide, so holes match on the drill size and pegs on the full size.
 const drill = ([size, pitch], hole) => hole ? size - pitch : size;
-function closest(wall) {
-    const width = wall.radius * 2 / mm;
-    const [name, sizes] = Object.entries(METRIC).reduce((best, next) =>
-        Math.abs(drill(next[1], wall.hole) - width) < Math.abs(drill(best[1], wall.hole) - width) ? next : best);
-    const fits = Math.abs(drill(sizes, wall.hole) - width) <= (wall.hole ? sizes[1] * 0.15 : 0.05);
-    return { name, size: sizes[0], pitch: sizes[1], fits };
+const custom = settings.thread === "Custom pitch", fine = settings.thread === "Fine";
+
+// The standard thread that goes with this wall, and whether the wall is really the right width for it.
+function match(wall) {
+    const width = wall.radius * 2 / mm, off = found => Math.abs(drill(found.sizes, wall.hole) - width);
+    const every = (table, kind) => Object.entries(table).map(([name, sizes]) => ({ name, sizes, kind }));
+    const options = custom
+        ? [...every(METRIC, "coarse"), ...every(FINE, "fine")].filter(found => Math.abs(found.sizes[1] - settings.pitch) < 1e-9)
+        : fine ? every(FINE, "fine") : every(METRIC, "coarse");
+    if (!options.length) return null;
+    const fits = found => off(found) <= (wall.hole ? found.sizes[1] * 0.15 : 0.05);
+    const nearest = options.reduce((best, next) => off(next) < off(best) ? next : best);
+    if (fits(nearest)) return { ...nearest, fits: true };
+    // An 8 mm hole is most likely meant for an M8 bolt.
+    const meant = wall.hole && options.find(found => Math.abs(found.sizes[0] - width) <= 0.25);
+    return { ...(meant || nearest), fits: false, slides: !!meant };
 }
 
 function thread(body, wall) {
-    const match = closest(wall), out = wall.hole ? -1 : 1;
-    const pitch = (settings.auto ? match.pitch : settings.pitch) * mm;
-    const standard = match.fits && Math.abs(match.pitch * mm - pitch) < 1e-9;
+    const found = match(wall), out = wall.hole ? -1 : 1, standard = found?.fits;
+    const pitch = (custom ? settings.pitch : found.sizes[1]) * mm;
     const slack = settings.clearance / 2 * mm;
-    const full = standard && wall.hole ? match.size / 2 * mm - wall.radius : 0.5413 * pitch;
+    const full = standard && wall.hole ? found.sizes[0] / 2 * mm - wall.radius : 0.5413 * pitch;
     const surface = wall.radius - out * slack, deepest = surface - out * full;
     const width = `${round(wall.radius * 2 / mm)} mm ${wall.hole ? "hole" : "wall"}`;
     if (deepest <= pitch * 0.2) ask(`A ${round(pitch / mm)} mm pitch is too coarse for a ${width}`);
@@ -61,10 +70,18 @@ function thread(body, wall) {
     const done = cut([body], cutter);
     op.delete([path, wire, ...profile]);
     if (done.length !== 1) ask("That would cut the part in two. Try a finer pitch.");
-    tell(`${width}, ${standard ? `threaded for ${match.name}` : `${round(pitch / mm)} mm pitch`}`);
+    if (standard) {
+        tell(`${width}: ${found.name} ${found.kind}, ${round(pitch / mm)} mm pitch`);
+    } else {
+        tell(`${width}: not a standard size, ${round(pitch / mm)} mm pitch`);
+        const wanted = found && `For ${found.name} ${found.kind}, make it ${Math.round(drill(found.sizes, wall.hole) * 10) / 10} mm wide.`;
+        if (found?.slides) warn(`An ${found.name} bolt just slides through this hole. ${wanted}`);
+        else warn(`Store-bought ${wall.hole ? "bolts" : "nuts"} won't fit this ${wall.hole ? "hole" : "wall"}. ${wanted || "It only fits a part made to match."}`);
+    }
     return done[0];
 }
 
+if (!settings.clearance) tell("No print clearance, so it'll be tight if you print it");
 const bodies = new Map();
 for (const wall of walls) bodies.set(wall.body, thread(bodies.get(wall.body) ?? wall.body, wall));
 let finished = [...bodies.values()];

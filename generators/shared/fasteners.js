@@ -15,6 +15,14 @@ const METRIC = {
     "M33": [33, 3.5], "M36": [36, 4], "M42": [42, 4.5], "M48": [48, 5], "M56": [56, 5.5], "M64": [64, 6],
 };
 
+// The usual ISO metric fine pitches. Some sizes have more than one, so always show the pitch too.
+const FINE = {
+    "M2": [2, 0.25], "M2.5": [2.5, 0.35], "M3": [3, 0.35], "M4": [4, 0.5], "M5": [5, 0.5], "M6": [6, 0.75],
+    "M8": [8, 1], "M10": [10, 1.25], "M12": [12, 1.25], "M14": [14, 1.5], "M16": [16, 1.5], "M18": [18, 1.5],
+    "M20": [20, 1.5], "M22": [22, 1.5], "M24": [24, 2], "M27": [27, 2], "M30": [30, 2], "M33": [33, 2],
+    "M36": [36, 3], "M42": [42, 3], "M48": [48, 3], "M56": [56, 4], "M64": [64, 4],
+};
+
 // A rod standing on z = bottom, with its tip chamfered. The threads run up past `top` on purpose, so whatever
 // sits on top of it hides where they stop.
 function threadedRod({ radius, pitch, bottom, top, threads = true }) {

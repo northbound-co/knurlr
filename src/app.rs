@@ -471,7 +471,8 @@ impl Knurlr {
             if self.edits() {
                 model.told.join("\n")
             } else {
-                format!("{x} × {y} × {z} mm")
+                let size = format!("{x} × {y} × {z} mm");
+                [model.told.clone(), vec![size]].concat().join("\n")
             }
         });
         let hint = self.hint.clone().filter(|_| self.link == Link::Up);
@@ -635,6 +636,11 @@ impl Knurlr {
                 ))
             }
             (None, Some(note)) => Some((note.clone(), rgb(0xA9C48A))),
+            _ if let Some(model) = &self.model
+                && !model.warned.is_empty() =>
+            {
+                Some((model.warned.join("\n"), rgb(0xF2C45A)))
+            }
             _ => None,
         };
         div()

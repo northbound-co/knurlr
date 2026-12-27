@@ -113,6 +113,7 @@ const __pack = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).toBase6
 return {
     faults: ev.faults(__bodies).states.length,
     told: __told,
+    warned: __warned,
     parts: __bodies.map(body => {
         const { faces } = render.facetFaces(body);
         const edges = render.facetEdges(body);
@@ -130,12 +131,22 @@ return {
     let value = &answer["value"];
     let mut model = Model::default();
     model.faults = value["faults"].as_u64().unwrap_or(0);
-    model.told = value["told"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|told| told.as_str().map(str::to_owned))
-        .collect();
+    let lines = |key: &str| -> Vec<String> {
+        let mut lines = Vec::new();
+        for line in value[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            if !lines.iter().any(|seen| seen == line) {
+                lines.push(line.to_owned());
+            }
+        }
+        lines
+    };
+    model.told = lines("told");
+    model.warned = lines("warned");
     for part in value["parts"].as_array().into_iter().flatten() {
         let floats = |key: &str| -> anyhow::Result<Vec<f32>> {
             Ok(words(&part[key])?.into_iter().map(f32::from_bits).collect())
@@ -286,77 +297,119 @@ mod tests {
                 "rod(4, 16)",
                 4.0,
                 json!({}),
-                "8 mm wall, threaded for M8",
+                "8 mm wall: M8 coarse, 1.25 mm pitch",
             ),
             (
                 "tapped hole",
                 "cut(rod(9, 10), rod(3.4, 14, -2))",
                 3.4,
                 json!({}),
-                "6.8 mm hole, threaded for M8",
+                "6.8 mm hole: M8 coarse, 1.25 mm pitch",
             ),
             (
                 "blind hole",
                 "cut(rod(9, 12), rod(2.5, 9, 3))",
                 2.5,
                 json!({}),
-                "5 mm hole, threaded for M6",
+                "5 mm hole: M6 coarse, 1 mm pitch",
             ),
             (
                 "shoulder",
                 "join(rod(3, 14), rod(6, 4, -4))",
                 3.0,
                 json!({}),
-                "6 mm wall, threaded for M6",
+                "6 mm wall: M6 coarse, 1 mm pitch",
             ),
             (
                 "odd size",
                 "rod(4.6, 14)",
                 4.6,
                 json!({}),
-                "9.2 mm wall, 1.5 mm pitch",
+                "nuts won't fit this wall. For M10 coarse, make it 10 mm wide.",
             ),
             (
                 "ten long",
                 "rod(5, 30)",
                 5.0,
                 json!({"whole": false}),
-                "10 mm wall, threaded for M10",
+                "10 mm wall: M10 coarse, 1.5 mm pitch",
             ),
             (
                 "flipped",
                 "rod(5, 30)",
                 5.0,
                 json!({"whole": false, "flip": true}),
-                "10 mm wall, threaded for M10",
+                "10 mm wall: M10 coarse, 1.5 mm pitch",
             ),
             (
                 "loose peg",
                 "join(rod(4, 14), rod(7, 4, -4))",
                 4.0,
                 json!({"clearance": 0.3}),
-                "8 mm wall, threaded for M8",
+                "8 mm wall: M8 coarse, 1.25 mm pitch",
             ),
             (
                 "loose hole",
                 "cut(rod(9, 10), rod(3.4, 14, -2))",
                 3.4,
                 json!({"clearance": 0.3}),
-                "6.8 mm hole, threaded for M8",
+                "6.8 mm hole: M8 coarse, 1.25 mm pitch",
             ),
             (
                 "tube",
                 "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
                 4.45435,
-                json!({"auto": false, "pitch": 1}),
-                "8.91 mm hole, 1 mm pitch",
+                json!({"thread": "Custom pitch", "pitch": 1}),
+                "bolts won't fit this hole.",
             ),
             (
                 "thin tube",
                 "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
                 4.45435,
-                json!({"auto": false, "pitch": 2}),
+                json!({"thread": "Custom pitch", "pitch": 2}),
                 "too thin",
+            ),
+            (
+                "fine peg",
+                "rod(4, 16)",
+                4.0,
+                json!({"thread": "Fine"}),
+                "8 mm wall: M8 fine, 1 mm pitch",
+            ),
+            (
+                "fine hole",
+                "cut(rod(9, 10), rod(3.5, 14, -2))",
+                3.5,
+                json!({"thread": "Fine"}),
+                "7 mm hole: M8 fine, 1 mm pitch",
+            ),
+            (
+                "coarse hole, fine thread",
+                "cut(rod(9, 10), rod(3.4, 14, -2))",
+                3.4,
+                json!({"thread": "Fine"}),
+                "For M8 fine, make it 7 mm wide.",
+            ),
+            (
+                "8 mm hole",
+                "cut(rod(9, 10), rod(4, 14, -2))",
+                4.0,
+                json!({}),
+                "An M8 bolt just slides through this hole. For M8 coarse, make it 6.8 mm wide.",
+            ),
+            (
+                "custom that's standard",
+                "rod(4, 16)",
+                4.0,
+                json!({"thread": "Custom pitch", "pitch": 1}),
+                "8 mm wall: M8 fine, 1 mm pitch",
+            ),
+            (
+                "custom that isn't",
+                "rod(4, 16)",
+                4.0,
+                json!({"thread": "Custom pitch", "pitch": 2.2}),
+                "It only fits a part made to match.",
             ),
             ("too short", "rod(4, 1)", 4.0, json!({}), "too short"),
         ];
@@ -393,7 +446,7 @@ mod tests {
                 let started = std::time::Instant::now();
                 let said = match patiently(&script) {
                     Ok(model) if model.faults > 0 => format!("{} faults", model.faults),
-                    Ok(model) => model.told.join(", "),
+                    Ok(model) => [model.told, model.warned].concat().join(", "),
                     Err(Problem::Asked(why)) => why,
                     Err(problem) => format!("{problem:?}"),
                 };

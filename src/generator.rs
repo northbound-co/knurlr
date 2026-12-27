@@ -120,6 +120,7 @@ impl Generator {
             .context("This generator has no script.js")?;
         script += &format!(
             "const settings = {};\nconst __told = [];\nconst tell = message => __told.push(message);\n\
+             const __warned = [];\nconst warn = message => __warned.push(message);\n\
              const ask = message => {{ throw new Error(\"Knurlr: \" + message); }};\nconst __bodies = Array.from((() => {{\n{body}\n}})());\n",
             Value::Object(values.clone())
         );
