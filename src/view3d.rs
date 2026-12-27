@@ -28,6 +28,8 @@ pub struct Model {
     /// Width, depth and height in meters.
     pub size: V3,
     pub faults: u64,
+    /// What the generator had to say about it, like "8 mm wall, threaded for M8".
+    pub told: Vec<String>,
 }
 
 impl Model {

@@ -76,7 +76,11 @@ pub struct Knurlr {
     stamp: Option<SystemTime>,
     link: Link,
     problem: Option<String>,
+    /// What the generator needs from you before it can show anything.
+    hint: Option<String>,
     note: Option<String>,
+    /// What the document and selection looked like last time, for generators that work on what's selected.
+    seen: Option<String>,
     /// A number that's half typed or out of range, and what to say about it.
     bad_number: Option<(String, String)>,
     model: Option<Arc<Model>>,
@@ -106,7 +110,9 @@ impl Knurlr {
             stamp: None,
             link: Link::Looking,
             problem,
+            hint: None,
             note: None,
+            seen: None,
             bad_number: None,
             model: None,
             camera: Camera::default(),
@@ -166,6 +172,12 @@ impl Knurlr {
         self.stamp = generator.stamp();
         self.watching.clear();
         self.bad_number = None;
+        self.problem = None;
+        self.hint = None;
+        self.model = None;
+        self.seen = None;
+        self.camera = Camera::default();
+        self.note = None;
         self.controls = generator
             .settings
             .iter()
@@ -263,13 +275,13 @@ impl Knurlr {
             return;
         }
         self.values.insert(id.to_owned(), value);
+        self.note = None;
         self.preview(cx);
     }
 
     /// Asks Plasticity for a fresh preview. Changes that pile up while one is running share the next one.
     fn preview(&mut self, cx: &mut Context<Self>) {
         self.stale = true;
-        self.note = None;
         cx.notify();
         if self.previewing || self.generators.is_empty() {
             return;
@@ -278,9 +290,9 @@ impl Knurlr {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_millis(50)).await;
-                let script = this.update(cx, |this, _| {
+                let (from, script) = this.update(cx, |this, _| {
                     this.stale = false;
-                    this.generators[this.current].script(&this.values)
+                    (this.current, this.generators[this.current].script(&this.values))
                 })?;
                 let answer = cx
                     .background_executor()
@@ -288,8 +300,11 @@ impl Knurlr {
                     .await;
                 let again = this.update(cx, |this, cx| {
                     match answer {
+                        // You switched generators while this one was building.
+                        _ if from != this.current => this.stale = true,
                         Ok(model) => {
                             this.link = Link::Up;
+                            this.hint = None;
                             this.problem = (model.faults > 0)
                                 .then(|| "Plasticity found a problem with this shape. Check it before you use it.".into());
                             this.model = Some(Arc::new(model));
@@ -298,8 +313,17 @@ impl Knurlr {
                         Err(Problem::Said(message)) => {
                             this.link = Link::Up;
                             this.problem = Some(message);
+                            this.hint = None;
                             this.model = None;
                         }
+                        Err(Problem::Asked(message)) => {
+                            this.link = Link::Up;
+                            this.problem = None;
+                            this.hint = Some(message);
+                            this.model = None;
+                        }
+                        // The next look in `keep_watch` tries again.
+                        Err(Problem::Busy) => this.seen = Some(String::new()),
                     }
                     cx.notify();
                     this.previewing = this.stale && this.link == Link::Up;
@@ -316,6 +340,7 @@ impl Knurlr {
     fn make(&mut self, cx: &mut Context<Self>) {
         let generator = &self.generators[self.current];
         let name = generator.title(&self.values);
+        let edits = generator.edits;
         let script = generator.script(&self.values);
         self.making = true;
         self.note = None;
@@ -324,17 +349,31 @@ impl Knurlr {
             let made = {
                 let name = name.clone();
                 cx.background_executor()
-                    .spawn(async move { plasticity::make(&script.map_err(Problem::from)?, &name) })
+                    .spawn(async move {
+                        plasticity::make(&script.map_err(Problem::from)?, &name, edits)
+                    })
                     .await
             };
             this.update(cx, |this, cx| {
                 this.making = false;
                 match made {
                     Ok(()) => {
-                        this.note = Some(format!("Made {name}. It's selected in Plasticity."))
+                        this.note = Some(if edits {
+                            "Done. It's one undo in Plasticity.".into()
+                        } else {
+                            format!("Made {name}. It's selected in Plasticity.")
+                        })
                     }
                     Err(Problem::Offline) => this.link = Link::Down,
-                    Err(Problem::Said(message)) => this.problem = Some(message),
+                    Err(Problem::Said(message) | Problem::Asked(message)) => {
+                        this.problem = Some(message)
+                    }
+                    Err(Problem::Busy) => {
+                        this.note = Some(
+                            "Plasticity's in the middle of something. Try again when it's done."
+                                .into(),
+                        )
+                    }
                 }
                 cx.notify();
             })
@@ -342,17 +381,25 @@ impl Knurlr {
         .detach();
     }
 
-    /// Notices when Plasticity comes and goes, and when you save a script.
+    fn edits(&self) -> bool {
+        self.generators
+            .get(self.current)
+            .is_some_and(|generator| generator.edits)
+    }
+
+    /// Notices when Plasticity comes and goes, when you save a script, and when you select something.
     fn keep_watch(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             loop {
+                let edits = this.update(cx, |this, _| this.edits()).unwrap_or(false);
                 cx.background_executor()
-                    .timer(Duration::from_millis(1500))
+                    .timer(Duration::from_millis(if edits { 300 } else { 1500 }))
                     .await;
-                let up = cx
+                let moment = cx
                     .background_executor()
-                    .spawn(async { plasticity::is_up() })
+                    .spawn(async { plasticity::moment() })
                     .await;
+                let up = !matches!(moment, Err(Problem::Offline));
                 let alive = this.update(cx, |this, cx| {
                     let stamp = this.generators.get(this.current).and_then(Generator::stamp);
                     let saved = stamp != this.stamp;
@@ -363,7 +410,16 @@ impl Knurlr {
                         this.link = link;
                         cx.notify();
                     }
-                    if up && (saved || back) {
+                    // Something got selected, deselected or changed.
+                    let moved = match moment {
+                        Ok(Some(now)) if !this.making => match this.seen.replace(now.clone()) {
+                            Some(known) if known.is_empty() => true, // it was busy last time
+                            Some(known) => this.edits() && known != now,
+                            None => false,
+                        },
+                        _ => false,
+                    };
+                    if up && (saved || back || moved) {
                         this.preview(cx);
                     }
                 });
@@ -412,8 +468,13 @@ impl Knurlr {
         // Measured off the preview mesh, which cuts corners on round things by a hair.
         let size = self.model.as_ref().map(|model| {
             let [x, y, z] = model.size.map(|meters| (meters * 10_000.0).round() / 10.0);
-            format!("{x} × {y} × {z} mm")
+            if self.edits() {
+                model.told.join("\n")
+            } else {
+                format!("{x} × {y} × {z} mm")
+            }
         });
+        let hint = self.hint.clone().filter(|_| self.link == Link::Up);
         div()
             .id("view")
             .relative()
@@ -473,6 +534,15 @@ impl Knurlr {
             )
             .children(size.map(|size| {
                 div().absolute().left_4().bottom_3().text_xs().text_color(cx.theme().muted_foreground).child(size)
+            }))
+            .children(hint.map(|hint| {
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().max_w(px(320.)).text_center().child(hint))
             }))
             .children((self.link == Link::Down).then(|| {
                 div()
@@ -586,11 +656,12 @@ impl Knurlr {
                     .flex()
                     .flex_col()
                     .gap_4()
-                    .children(
-                        self.picker
-                            .as_ref()
-                            .map(|picker| Select::new(picker).id("generator")),
-                    )
+                    .children(self.picker.as_ref().map(|picker| {
+                        div()
+                            .flex_none()
+                            .h_8()
+                            .child(Select::new(picker).id("generator"))
+                    }))
                     .children(rows),
             )
             .child(
@@ -610,9 +681,9 @@ impl Knurlr {
                             .large()
                             .w_full()
                             .label(match generator {
-                                Some(generator) => {
+                                Some(generator) => generator.button.clone().unwrap_or_else(|| {
                                     format!("Make {}", generator.title(&self.values))
-                                }
+                                }),
                                 None => "Make".into(),
                             })
                             .loading(self.making)

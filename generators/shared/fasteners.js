@@ -10,7 +10,9 @@ const overlap = (bodies, more) => op.boolean(bodies, more, { operations: enums.O
 // ISO metric coarse threads: diameter and pitch, in millimeters.
 const METRIC = {
     "M2": [2, 0.4], "M2.5": [2.5, 0.45], "M3": [3, 0.5], "M4": [4, 0.7], "M5": [5, 0.8],
-    "M6": [6, 1], "M8": [8, 1.25], "M10": [10, 1.5], "M12": [12, 1.75],
+    "M6": [6, 1], "M8": [8, 1.25], "M10": [10, 1.5], "M12": [12, 1.75], "M14": [14, 2], "M16": [16, 2],
+    "M18": [18, 2.5], "M20": [20, 2.5], "M22": [22, 2.5], "M24": [24, 3], "M27": [27, 3], "M30": [30, 3.5],
+    "M33": [33, 3.5], "M36": [36, 4], "M42": [42, 4.5], "M48": [48, 5], "M56": [56, 5.5], "M64": [64, 6],
 };
 
 // A rod standing on z = bottom, with its tip chamfered. The threads run up past `top` on purpose, so whatever

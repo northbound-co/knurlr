@@ -19,6 +19,11 @@ pub struct Generator {
     pub title: String,
     /// The Plasticity version it was last tested on.
     pub made_for: String,
+    /// It changes what's selected in Plasticity instead of making a new part.
+    #[serde(default)]
+    pub edits: bool,
+    /// What the button says, if "Make" and the title don't fit.
+    pub button: Option<String>,
     /// Helper files from the `shared` folder.
     #[serde(default)]
     pub uses: Vec<String>,
@@ -114,7 +119,8 @@ impl Generator {
         let body = fs::read_to_string(self.folder.join("script.js"))
             .context("This generator has no script.js")?;
         script += &format!(
-            "const settings = {};\nconst __bodies = Array.from((() => {{\n{body}\n}})());\n",
+            "const settings = {};\nconst __told = [];\nconst tell = message => __told.push(message);\n\
+             const ask = message => {{ throw new Error(\"Knurlr: \" + message); }};\nconst __bodies = Array.from((() => {{\n{body}\n}})());\n",
             Value::Object(values.clone())
         );
         Ok(script)

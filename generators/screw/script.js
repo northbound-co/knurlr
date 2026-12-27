@@ -27,12 +27,12 @@ const HEADS = {
     },
 };
 const found = HEADS[settings.head][settings.size];
-if (!found) throw new Error(`${settings.head} screws start at M3`);
+if (!found) ask(`${settings.head} screws start at M3`);
 const [width, height, key, depth] = found.map(value => value * mm);
 
 const flat = settings.head === "Flat Head";
 const seat = flat ? -height : 0; // where the head stops and the threads start
-if (length < (flat ? height : 0) + pitch * 2 * mm) throw new Error(`That's too short for ${settings.size}`);
+if (length < (flat ? height : 0) + pitch * 2 * mm) ask(`That's too short for ${settings.size}`);
 const rod = threadedRod({
     radius, pitch: pitch * mm, bottom: -length, top: seat + height * 0.08, threads: settings.threads,
 });

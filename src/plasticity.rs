@@ -17,6 +17,10 @@ pub enum Problem {
     Offline,
     /// Plasticity answered, and it wasn't happy. Also what a generator says with `throw`.
     Said(String),
+    /// A generator needs something from you first, or can't do what you picked. Scripts say it with `ask`.
+    Asked(String),
+    /// Plasticity is in the middle of something, or you started something while it was working.
+    Busy,
 }
 
 impl From<anyhow::Error> for Problem {
@@ -63,7 +67,16 @@ fn call(tool: &str, arguments: Value) -> Answer<Value> {
         return Err(Problem::Said(text.to_owned()));
     };
     match answer["error"].as_str() {
-        Some(message) => Err(Problem::Said(tidy(message))),
+        Some(message)
+            if message.starts_with("Plasticity is busy")
+                || message.contains("command was cancelled") =>
+        {
+            Err(Problem::Busy)
+        }
+        Some(message) => Err(match tidy(message).strip_prefix("Knurlr: ") {
+            Some(ours) => Problem::Asked(ours.to_owned()),
+            None => Problem::Said(tidy(message)),
+        }),
         None => Ok(answer),
     }
 }
@@ -72,7 +85,10 @@ fn call(tool: &str, arguments: Value) -> Answer<Value> {
 fn tidy(message: &str) -> String {
     let line = message.lines().next().unwrap_or(message);
     match line.strip_prefix("Uncaught Error: ") {
-        Some(ours) => match ours.rfind(" (script.js") {
+        Some(ours) => match ours
+            .find("script.js:")
+            .and_then(|place| ours[..place].rfind(" ("))
+        {
             Some(end) => ours[..end].to_owned(),
             None => ours.to_owned(),
         },
@@ -80,18 +96,23 @@ fn tidy(message: &str) -> String {
     }
 }
 
-pub fn is_up() -> bool {
-    call("status", json!({})).is_ok()
+/// Changes whenever the document or the selection does. `None` while you're in the middle of a command.
+pub fn moment() -> Answer<Option<String>> {
+    let status = call("status", json!({}))?;
+    Ok(status["activeCommand"]
+        .is_null()
+        .then(|| format!("{} {}", status["revision"], status["selection"])))
 }
 
 /// Builds the part, copies out its mesh, and lets Plasticity roll it back. Your document isn't touched.
 pub fn preview(script: &str) -> Answer<Model> {
     let code = format!(
-        "{script}\n{}",
+        "const previewing = true;\n{script}\n{}",
         r#"
 const __pack = a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).toBase64();
 return {
     faults: ev.faults(__bodies).states.length,
+    told: __told,
     parts: __bodies.map(body => {
         const { faces } = render.facetFaces(body);
         const edges = render.facetEdges(body);
@@ -109,6 +130,12 @@ return {
     let value = &answer["value"];
     let mut model = Model::default();
     model.faults = value["faults"].as_u64().unwrap_or(0);
+    model.told = value["told"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|told| told.as_str().map(str::to_owned))
+        .collect();
     for part in value["parts"].as_array().into_iter().flatten() {
         let floats = |key: &str| -> anyhow::Result<Vec<f32>> {
             Ok(words(&part[key])?.into_iter().map(f32::from_bits).collect())
@@ -125,12 +152,17 @@ return {
     Ok(model)
 }
 
-/// Builds the part for real, names it and selects it. It's one undo.
-pub fn make(script: &str, name: &str) -> Answer<()> {
+/// Builds the part for real, names it and selects it. Anything that `edits` keeps its name. It's one undo.
+pub fn make(script: &str, name: &str, edits: bool) -> Answer<()> {
     let name_text = serde_json::to_string(name).context("That name can't be used")?;
-    let code = format!(
-        "{script}\nscene.rename(__bodies, {name_text});\nselection.clear();\nselection.add(__bodies);\nreturn __bodies.length;"
-    );
+    let finish = if edits {
+        "selection.clear();".to_owned()
+    } else {
+        format!(
+            "scene.rename(__bodies, {name_text});\nselection.clear();\nselection.add(__bodies);"
+        )
+    };
+    let code = format!("const previewing = false;\n{script}\n{finish}\nreturn __bodies.length;");
     let task = call("beginTask", json!({ "title": format!("Knurlr: {name}") }))?;
     let task = task["taskId"].as_str().unwrap_or_default().to_owned();
     let made = call(
@@ -163,6 +195,10 @@ mod tests {
             tidy("Uncaught Error: Button heads start at M3 (script.js:40)"),
             "Button heads start at M3"
         );
+        assert_eq!(
+            tidy("Uncaught Error: Knurlr: Too short (M3) (ask script.js:6, script.js:40)"),
+            "Knurlr: Too short (M3)"
+        );
         assert_eq!(tidy("Something else\nwith a trace"), "Something else");
     }
 
@@ -174,6 +210,9 @@ mod tests {
         use crate::generator::{Kind, load_all};
         let mut wrong = Vec::new();
         for generator in load_all().unwrap() {
+            if generator.edits {
+                continue;
+            }
             let choices: Vec<_> = generator
                 .settings
                 .iter()
@@ -194,7 +233,7 @@ mod tests {
                 }
                 let name = generator.title(&values);
                 let started = std::time::Instant::now();
-                match super::preview(&generator.script(&values).unwrap()) {
+                match patiently(&generator.script(&values).unwrap()) {
                     Ok(model) => {
                         let [x, y, z] = model.size.map(|side| side * 1000.0);
                         let built = started.elapsed().as_millis();
@@ -209,17 +248,164 @@ mod tests {
                         }
                     }
                     // A generator may turn down a size on purpose. Anything else is a bug.
-                    Err(super::Problem::Said(why))
-                        if ["start at", "too short"]
-                            .iter()
-                            .any(|ours| why.contains(ours)) =>
-                    {
-                        println!("{name}: {why}")
-                    }
+                    Err(super::Problem::Asked(why)) => println!("{name}: {why}"),
                     Err(problem) => wrong.push(format!("{name}: {problem:?}")),
                 }
             }
         }
         assert!(wrong.is_empty(), "These came out broken: {wrong:?}");
+    }
+
+    /// Someone may be using Plasticity while the tests run.
+    fn patiently(script: &str) -> super::Answer<crate::view3d::Model> {
+        for _ in 0..20 {
+            match super::preview(script) {
+                Err(super::Problem::Busy) => {
+                    std::thread::sleep(std::time::Duration::from_millis(300))
+                }
+                answer => return answer,
+            }
+        }
+        Err(super::Problem::Busy)
+    }
+
+    /// Threads pegs, holes, shoulders and a hollow tube, all at odd angles. Needs Plasticity open.
+    #[test]
+    #[ignore]
+    fn threads_fit_whatever_wall_you_pick() {
+        use super::Problem;
+        use crate::generator::load_all;
+        use serde_json::json;
+        // Each one leaves its part in `made` and says which radius to pick.
+        let frame = "const testAxis = unit([0.35, 0.2, 1]);\n\
+             const testAt = h => ({ origins: testAxis.map(v => v * h * mm), xAxes: unit(cross([0, 0, 1], testAxis)), zAxes: testAxis });\n\
+             const rod = (r, h, at = 0) => op.makeCylinders(r * mm, h * mm, testAt(at)).results;\n";
+        let cases = [
+            (
+                "peg",
+                "rod(4, 16)",
+                4.0,
+                json!({}),
+                "8 mm wall, threaded for M8",
+            ),
+            (
+                "tapped hole",
+                "cut(rod(9, 10), rod(3.4, 14, -2))",
+                3.4,
+                json!({}),
+                "6.8 mm hole, threaded for M8",
+            ),
+            (
+                "blind hole",
+                "cut(rod(9, 12), rod(2.5, 9, 3))",
+                2.5,
+                json!({}),
+                "5 mm hole, threaded for M6",
+            ),
+            (
+                "shoulder",
+                "join(rod(3, 14), rod(6, 4, -4))",
+                3.0,
+                json!({}),
+                "6 mm wall, threaded for M6",
+            ),
+            (
+                "odd size",
+                "rod(4.6, 14)",
+                4.6,
+                json!({}),
+                "9.2 mm wall, 1.5 mm pitch",
+            ),
+            (
+                "ten long",
+                "rod(5, 30)",
+                5.0,
+                json!({"whole": false}),
+                "10 mm wall, threaded for M10",
+            ),
+            (
+                "flipped",
+                "rod(5, 30)",
+                5.0,
+                json!({"whole": false, "flip": true}),
+                "10 mm wall, threaded for M10",
+            ),
+            (
+                "loose peg",
+                "join(rod(4, 14), rod(7, 4, -4))",
+                4.0,
+                json!({"clearance": 0.3}),
+                "8 mm wall, threaded for M8",
+            ),
+            (
+                "loose hole",
+                "cut(rod(9, 10), rod(3.4, 14, -2))",
+                3.4,
+                json!({"clearance": 0.3}),
+                "6.8 mm hole, threaded for M8",
+            ),
+            (
+                "tube",
+                "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
+                4.45435,
+                json!({"auto": false, "pitch": 1}),
+                "8.91 mm hole, 1 mm pitch",
+            ),
+            (
+                "thin tube",
+                "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
+                4.45435,
+                json!({"auto": false, "pitch": 2}),
+                "too thin",
+            ),
+            ("too short", "rod(4, 1)", 4.0, json!({}), "too short"),
+        ];
+        let generator = load_all()
+            .unwrap()
+            .into_iter()
+            .find(|found| found.edits)
+            .unwrap();
+        let mut wrong = Vec::new();
+        for (name, part, radius, changes, expected) in cases {
+            let mut values = generator.defaults();
+            values.extend(changes.as_object().unwrap().clone());
+            let script = generator.script(&values).unwrap();
+            for previewing in [true, false] {
+                let fixture = format!(
+                    "const testPart = {part};\nconst testFaces = list(find.faces(testPart).faces).filter(f => \
+                     {{ const r = ev.radii([f]).radii; return r.length && Math.abs(r[0] - {radius} * mm) < 1e-8; }});\n"
+                );
+                let script = script
+                    .replace("selection.faces", "testFaces")
+                    .replace(
+                        "if (previewing &&",
+                        if previewing {
+                            "if (true &&"
+                        } else {
+                            "if (false &&"
+                        },
+                    )
+                    .replacen(
+                        "const settings =",
+                        &format!("{frame}{fixture}const settings ="),
+                        1,
+                    );
+                let started = std::time::Instant::now();
+                let said = match patiently(&script) {
+                    Ok(model) if model.faults > 0 => format!("{} faults", model.faults),
+                    Ok(model) => model.told.join(", "),
+                    Err(Problem::Asked(why)) => why,
+                    Err(problem) => format!("{problem:?}"),
+                };
+                println!(
+                    "{name} (cutaway {previewing}): {said}, {} ms",
+                    started.elapsed().as_millis()
+                );
+                if !said.contains(expected) {
+                    wrong.push(format!("{name}: {said}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "These came out wrong: {wrong:#?}");
     }
 }

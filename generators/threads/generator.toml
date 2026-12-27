@@ -1,0 +1,58 @@
+name = "Threads"
+title = "Threads"
+made_for = "27.1.0-beta8"
+uses = ["fasteners.js", "walls.js"]
+# Works on what's selected in Plasticity instead of making a new part.
+edits = true
+button = "Thread it"
+
+[[setting]]
+id = "auto"
+label = "Pick the pitch for me"
+type = "switch"
+default = true
+
+[[setting]]
+id = "pitch"
+label = "Pitch"
+type = "number"
+unit = "mm"
+min = 0.2
+max = 10
+step = 0.05
+default = 1
+show_if = { auto = false }
+
+[[setting]]
+id = "whole"
+label = "Whole wall"
+type = "switch"
+default = true
+
+[[setting]]
+id = "length"
+label = "Length"
+type = "number"
+unit = "mm"
+min = 0.5
+max = 500
+step = 1
+default = 10
+show_if = { whole = false }
+
+[[setting]]
+id = "flip"
+label = "Start from the other end"
+type = "switch"
+default = false
+show_if = { whole = false }
+
+[[setting]]
+id = "clearance"
+label = "Print clearance"
+type = "number"
+unit = "mm"
+min = 0
+max = 1
+step = 0.05
+default = 0
