@@ -26,6 +26,25 @@ function match(wall) {
     return { ...(meant || nearest), fits: false, slides: !!meant };
 }
 
+// Says how thick the wall really is, how deep the threads go, and what would fit instead.
+function tooThin(wall, solidTo, cuts, needs, slack) {
+    let thick = 0, past = needs;
+    for (let i = 0; i < 12; i++) {
+        const half = (thick + past) / 2;
+        if (solidTo(half)) thick = half; else past = half;
+    }
+    const most = (thick - slack) / 0.5913 / mm; // the coarsest pitch that still leaves a little wall
+    const pitches = [...new Set([...Object.values(METRIC), ...Object.values(FINE)].map(sizes => sizes[1]))];
+    const best = Math.max(...pitches.filter(pitch => pitch <= most));
+    const width = wall.radius * 2 / mm;
+    const fineFits = !custom && !fine && Object.values(FINE).some(sizes =>
+        Math.abs(drill(sizes, wall.hole) - width) <= (wall.hole ? sizes[1] * 0.15 : 0.05) && sizes[1] <= most);
+    const what = wall.hole ? `There's only ${round(thick / mm)} mm of material around this hole` : `This wall is only ${round(thick / mm)} mm thick`;
+    const fix = fineFits ? "Switch to Fine, or make it thicker."
+        : best > 0 ? `Try Custom with a ${best} mm pitch or finer, or make it thicker.` : "Make it thicker.";
+    return `${what}, and these threads cut ${round(cuts / mm)} mm deep, so they'd break through. ${fix}`;
+}
+
 function thread(body, wall) {
     const found = match(wall), out = wall.hole ? -1 : 1, standard = found?.fits;
     const pitch = (custom ? settings.pitch : found.sizes[1]) * mm;
@@ -53,10 +72,10 @@ function thread(body, wall) {
     const stops = [blocked(from, -1), blocked(to, 1)];
     const low = from + pitch * (stops[0] ? 0.05 : -1.5), high = to + pitch * (stops[1] ? -0.05 : 1.5);
 
-    const middle = [0.1, 0.3, 0.5, 0.7, 0.9].map(k => from + (to - from) * k);
-    if (solidShare(wall, body, deepest - out * pitch * 0.05, middle) < 1) {
-        ask(`This ${wall.hole ? "part" : "wall"} is too thin for a ${round(pitch / mm)} mm pitch. Try a finer one.`);
-    }
+    const heights = [0.03, 0.15, 0.3, 0.5, 0.7, 0.85, 0.97].map(k => from + (to - from) * k);
+    const solidTo = deep => solidShare(wall, body, wall.radius - out * deep, heights) === 1;
+    const cuts = out * (wall.radius - deepest), needs = cuts + pitch * 0.05;
+    if (!solidTo(needs)) ask(tooThin(wall, solidTo, cuts, needs, slack));
 
     // Print clearance shaves the wall first, then the threads go into what's left.
     if (slack) {

@@ -394,7 +394,7 @@ mod tests {
                 "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
                 4.45435,
                 json!({"thread": "Custom", "pitch": 2}),
-                "too thin",
+                "There's only 0.99 mm of material around this hole, and these threads cut 1.08 mm deep, so they'd break through. Try Custom with a 1.5 mm pitch or finer, or make it thicker.",
             ),
             (
                 "fine peg",
@@ -444,6 +444,13 @@ mod tests {
                 4.0,
                 json!({}),
                 "This wall already has threads",
+            ),
+            (
+                "fine fits",
+                "cut(rod(6, 40), rod(5.1, 50, -5))",
+                6.0,
+                json!({}),
+                "This wall is only 0.9 mm thick, and these threads cut 0.95 mm deep, so they'd break through. Switch to Fine, or make it thicker.",
             ),
             ("too short", "rod(4, 1)", 4.0, json!({}), "too short"),
         ];

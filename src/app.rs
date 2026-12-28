@@ -779,14 +779,12 @@ impl Knurlr {
                     .relative()
                     .child(
                         look::well()
-                            .pl(px(12.))
-                            .child(div().flex_1().min_w_0().child(field))
-                            .child(unit)
+                            .pr(px(12.))
                             .child(
                                 div()
                                     .id(SharedString::from(format!("{}-open", setting.id)))
-                                    .ml(px(4.))
-                                    .w(px(34.))
+                                    .flex_none()
+                                    .w(px(32.))
                                     .h_full()
                                     .flex()
                                     .items_center()
@@ -804,7 +802,9 @@ impl Knurlr {
                                         }),
                                     )
                                     .child(Icon::new(IconName::ChevronDown).size(px(15.))),
-                            ),
+                            )
+                            .child(div().flex_1().min_w_0().child(field))
+                            .child(unit),
                     )
                     .children(
                         picks.map(|picks| div().absolute().top(px(36.)).left_0().child(picks)),
