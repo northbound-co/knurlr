@@ -96,16 +96,34 @@ fn tidy(message: &str) -> String {
     }
 }
 
-/// Changes whenever the document or the selection does. `None` while you're in the middle of a command.
-pub fn moment() -> Answer<Option<String>> {
+/// What Plasticity looks like right now. Asking for this doesn't disturb anything.
+pub struct Moment {
+    /// Changes whenever the document or the selection does.
+    pub id: String,
+    /// How many faces are selected.
+    pub faces: u64,
+    /// How many whole parts are selected.
+    pub solids: u64,
+}
+
+/// `None` while you're in the middle of a command.
+pub fn moment() -> Answer<Option<Moment>> {
     let status = call("status", json!({}))?;
-    Ok(status["activeCommand"]
-        .is_null()
-        .then(|| format!("{} {}", status["revision"], status["selection"])))
+    Ok(status["activeCommand"].is_null().then(|| Moment {
+        id: format!("{} {}", status["revision"], status["selection"]),
+        faces: status["selection"]["faces"].as_u64().unwrap_or(0),
+        solids: status["selection"]["solids"].as_u64().unwrap_or(0),
+    }))
+}
+
+/// Running a script kicks you out of whatever command you have open, so never do it then.
+fn wait_your_turn() -> Answer<()> {
+    moment()?.map(|_| ()).ok_or(Problem::Busy)
 }
 
 /// Builds the part, copies out its mesh, and lets Plasticity roll it back. Your document isn't touched.
 pub fn preview(script: &str) -> Answer<Model> {
+    wait_your_turn()?;
     let code = format!(
         "const previewing = true;\n{script}\n{}",
         r#"
@@ -165,6 +183,7 @@ return {
 
 /// Builds the part for real, names it and selects it. Anything that `edits` keeps its name. It's one undo.
 pub fn make(script: &str, name: &str, edits: bool) -> Answer<()> {
+    wait_your_turn()?;
     let name_text = serde_json::to_string(name).context("That name can't be used")?;
     let finish = if edits {
         "selection.clear();\nselection.add(__bodies);".to_owned()
@@ -410,6 +429,13 @@ mod tests {
                 4.0,
                 json!({"thread": "Custom pitch", "pitch": 2.2}),
                 "It only fits a part made to match.",
+            ),
+            (
+                "already threaded",
+                "threadedRod({ radius: 4 * mm, pitch: 1.25 * mm, bottom: 0, top: 16 * mm })",
+                4.0,
+                json!({}),
+                "This wall already has threads",
             ),
             ("too short", "rod(4, 1)", 4.0, json!({}), "too short"),
         ];

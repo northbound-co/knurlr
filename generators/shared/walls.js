@@ -47,8 +47,8 @@ function pickedWalls() {
     return walls;
 }
 
-// Is the body solid anywhere on these circles around the wall's axis?
-function solidAt(wall, body, radius, heights, every = false) {
+// How much of these circles around the wall's axis is inside the body, from 0 to 1?
+function solidShare(wall, body, radius, heights) {
     const points = [];
     for (const height of heights) for (let i = 0; i < 12; i++) {
         const angle = i * Math.PI / 6 + 0.1;
@@ -56,7 +56,7 @@ function solidAt(wall, body, radius, heights, every = false) {
         points.push(...move(move(wall.origin, wall.z, height), side, radius));
     }
     const found = list(ev.containsPoints([body], points, [0]).enclosures).map(where => where === enums.Enclosure.Inside);
-    return every ? found.every(Boolean) : found.some(Boolean);
+    return found.filter(Boolean).length / found.length;
 }
 
 const along = (wall, height) => ({ origins: move(wall.origin, wall.z, height), xAxes: wall.x, zAxes: wall.z });

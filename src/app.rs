@@ -79,8 +79,10 @@ pub struct Knurlr {
     /// What the generator needs from you before it can show anything.
     hint: Option<String>,
     note: Option<String>,
-    /// What the document and selection looked like last time, for generators that work on what's selected.
+    /// The document and selection the preview was made from, for generators that work on what's selected.
     seen: Option<String>,
+    /// The last preview got turned away because you were busy in Plasticity.
+    retry: bool,
     /// A number that's half typed or out of range, and what to say about it.
     bad_number: Option<(String, String)>,
     model: Option<Arc<Model>>,
@@ -113,6 +115,7 @@ impl Knurlr {
             hint: None,
             note: None,
             seen: None,
+            retry: false,
             bad_number: None,
             model: None,
             camera: Camera::default(),
@@ -160,7 +163,7 @@ impl Knurlr {
         if !this.generators.is_empty() {
             this.open(0, window, cx);
         }
-        this.keep_watch(cx);
+        this.keep_watch(window, cx);
         this
     }
 
@@ -323,7 +326,7 @@ impl Knurlr {
                             this.model = None;
                         }
                         // The next look in `keep_watch` tries again.
-                        Err(Problem::Busy) => this.seen = Some(String::new()),
+                        Err(Problem::Busy) => this.retry = true,
                     }
                     cx.notify();
                     this.previewing = this.stale && this.link == Link::Up;
@@ -388,39 +391,57 @@ impl Knurlr {
     }
 
     /// Notices when Plasticity comes and goes, when you save a script, and when you select something.
-    fn keep_watch(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
+    /// A preview interrupts whatever you're doing in Plasticity, so it waits until you come back to this window.
+    fn keep_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        cx.spawn_in(window, async move |this, cx| {
             loop {
                 let edits = this.update(cx, |this, _| this.edits()).unwrap_or(false);
                 cx.background_executor()
-                    .timer(Duration::from_millis(if edits { 300 } else { 1500 }))
+                    .timer(Duration::from_millis(if edits { 150 } else { 1000 }))
                     .await;
                 let moment = cx
                     .background_executor()
                     .spawn(async { plasticity::moment() })
                     .await;
-                let up = !matches!(moment, Err(Problem::Offline));
-                let alive = this.update(cx, |this, cx| {
+                let alive = this.update_in(cx, |this, window, cx| {
                     let stamp = this.generators.get(this.current).and_then(Generator::stamp);
                     let saved = stamp != this.stamp;
                     this.stamp = stamp;
+                    let up = !matches!(moment, Err(Problem::Offline));
                     let link = if up { Link::Up } else { Link::Down };
                     let back = up && this.link != Link::Up;
                     if link != this.link {
                         this.link = link;
                         cx.notify();
                     }
-                    // Something got selected, deselected or changed.
-                    let moved = match moment {
-                        Ok(Some(now)) if !this.making => match this.seen.replace(now.clone()) {
-                            Some(known) if known.is_empty() => true, // it was busy last time
-                            Some(known) => this.edits() && known != now,
-                            None => false,
-                        },
-                        _ => false,
-                    };
-                    if up && (saved || back || moved) {
+                    if saved || back {
+                        this.retry = true;
+                    }
+                    let Ok(Some(now)) = moment else { return };
+                    let here = window.is_window_hovered();
+                    let moved = this.edits() && this.seen.as_ref() != Some(&now.id);
+                    if this.making || this.previewing || !(moved || this.retry) {
+                        return;
+                    }
+                    // Saving a script happens in an editor, so that one doesn't wait for the mouse.
+                    if here || (saved && !this.edits()) || (back && !this.edits()) {
+                        this.seen = Some(now.id);
+                        this.retry = false;
                         this.preview(cx);
+                    } else if this.edits() {
+                        let hint = if now.faces > 0 {
+                            "Got it. Bring your mouse here to see the preview."
+                        } else if now.solids > 0 {
+                            "You've got the whole part selected. Click it again to pick just the round wall."
+                        } else {
+                            "Click a round wall in Plasticity"
+                        };
+                        if this.hint.as_deref() != Some(hint) {
+                            this.hint = Some(hint.into());
+                            this.problem = None;
+                            this.model = None;
+                            cx.notify();
+                        }
                     }
                 });
                 if alive.is_err() {

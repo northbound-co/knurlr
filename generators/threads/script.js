@@ -35,6 +35,13 @@ function thread(body, wall) {
     const width = `${round(wall.radius * 2 / mm)} mm ${wall.hole ? "hole" : "wall"}`;
     if (deepest <= pitch * 0.2) ask(`A ${round(pitch / mm)} mm pitch is too coarse for a ${width}`);
 
+    // Right under a smooth wall it's all solid. Under old threads it's mostly grooves.
+    const under = Array.from({ length: 9 }, (_, i) => wall.from + (wall.to - wall.from) * (i + 0.7) / 9.4);
+    const skin = out * Math.min(pitch * 0.05, 0.02 * mm);
+    if (solidShare(wall, body, wall.radius - skin, under) < 0.6 || solidShare(wall, body, wall.radius + skin, under) > 0.4) {
+        ask("This wall already has threads");
+    }
+
     // How far to go, and whether each end is open air or runs into something.
     let from = wall.from, to = wall.to;
     const cut_short = !settings.whole && settings.length * mm < to - from;
@@ -42,12 +49,12 @@ function thread(body, wall) {
     else if (cut_short) to = from + settings.length * mm;
     if (to - from < pitch) ask(`That's too short for a ${round(pitch / mm)} mm pitch`);
     const blocked = (end, way) => Math.abs(end - (way < 0 ? wall.from : wall.to)) > 1e-9
-        || solidAt(wall, body, wall.radius + out * pitch * 0.1, [0.25, 0.5, 1, 1.5].map(k => end + way * k * pitch));
+        || solidShare(wall, body, wall.radius + out * pitch * 0.1, [0.25, 0.5, 1, 1.5].map(k => end + way * k * pitch)) > 0;
     const stops = [blocked(from, -1), blocked(to, 1)];
     const low = from + pitch * (stops[0] ? 0.05 : -1.5), high = to + pitch * (stops[1] ? -0.05 : 1.5);
 
     const middle = [0.1, 0.3, 0.5, 0.7, 0.9].map(k => from + (to - from) * k);
-    if (!solidAt(wall, body, deepest - out * pitch * 0.05, middle, true)) {
+    if (solidShare(wall, body, deepest - out * pitch * 0.05, middle) < 1) {
         ask(`This ${wall.hole ? "part" : "wall"} is too thin for a ${round(pitch / mm)} mm pitch. Try a finer one.`);
     }
 
