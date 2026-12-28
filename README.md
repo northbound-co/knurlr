@@ -38,6 +38,8 @@ generators/
 - `ask("Too short")` stops and says why, `wait("Click a wall")` stops until you've done something, and `tell("8 mm wall")` shows one next to the preview.
 - To work on what's selected in Plasticity instead of making a new part, set `edits = true` in `generator.toml`, and `works_on` to what you click, like "round wall". `shared/walls.js` helps with round walls.
 
+A number can start somewhere else and offer other picks for each unit: give the generator a `units` choice and the number an `in_units` table, like `slope` does.
+
 The preview updates when you save a script, so you can keep both open side by side.
 
 ## License

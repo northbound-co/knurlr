@@ -101,7 +101,12 @@ pub struct Camera {
     pub turn: f32,
     pub tilt: f32,
     pub zoom: f32,
+    /// How far the part is moved right and up, where 1 is the part's own radius.
+    pub pan: [f32; 2],
 }
+
+/// At normal zoom, the part's radius takes up this much of the picture's short side.
+pub const FILL: f32 = 0.45;
 
 impl Default for Camera {
     fn default() -> Self {
@@ -109,6 +114,7 @@ impl Default for Camera {
             turn: -0.95,
             tilt: 0.5,
             zoom: 1.0,
+            pan: [0.0; 2],
         }
     }
 }
@@ -154,7 +160,8 @@ pub fn draw(model: &Model, camera: Camera, width: usize, height: usize) -> Vec<u
     let right = [-turn_sin, turn_cos, 0.0];
     let eye = [tilt_cos * turn_cos, tilt_cos * turn_sin, tilt_sin];
     let up = [-tilt_sin * turn_cos, -tilt_sin * turn_sin, tilt_cos];
-    let scale = 0.45 * wide.min(tall) as f32 / model.radius.max(1e-9) * camera.zoom;
+    let scale = FILL * wide.min(tall) as f32 / model.radius.max(1e-9) * camera.zoom;
+    let [pan_right, pan_up] = camera.pan.map(|far| far * model.radius);
     let place = |p: V3| {
         let p = [
             p[0] - model.center[0],
@@ -162,8 +169,8 @@ pub fn draw(model: &Model, camera: Camera, width: usize, height: usize) -> Vec<u
             p[2] - model.center[2],
         ];
         [
-            wide as f32 / 2.0 + dot(p, right) * scale,
-            tall as f32 / 2.0 - dot(p, up) * scale,
+            wide as f32 / 2.0 + (dot(p, right) + pan_right) * scale,
+            tall as f32 / 2.0 - (dot(p, up) + pan_up) * scale,
             dot(p, eye) * scale,
         ]
     };
@@ -318,7 +325,7 @@ mod tests {
                 Camera {
                     turn,
                     tilt: 0.0,
-                    zoom: 1.0,
+                    ..Camera::default()
                 },
                 40,
                 40,

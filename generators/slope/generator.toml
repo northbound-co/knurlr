@@ -23,13 +23,17 @@ default = "Lower"
 
 [[setting]]
 id = "distance"
-picks = [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20]
 label = "How far"
 type = "number"
 min = 0
 max = 10000
 step = 0.01
-default = 1
+default = 10
+
+[setting.in_units]
+mm = { default = 10, picks = [1, 2, 5, 10, 15, 20, 25, 50, 75, 100, 150, 200] }
+cm = { default = 1, picks = [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30] }
+in = { default = 1, picks = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 18] }
 
 # Starts on whatever your Plasticity document uses.
 [[setting]]

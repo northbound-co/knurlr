@@ -1,10 +1,10 @@
 //! The window: a 3D view on the left, the settings on the right.
 
 use crate::{
-    generator::{self, Generator, Kind, Setting, Values, plain},
+    generator::{self, Generator, Kind, Setting, Values, millimeters, plain},
     look::{self, Glowing, Painted},
     plasticity::{self, Problem},
-    view3d::{Camera, Model, draw},
+    view3d::{Camera, FILL, Model, draw},
 };
 use gpui_kit::component::{
     Icon, IconName, Theme, TitleBar,
@@ -78,7 +78,10 @@ pub struct Knurlr {
     model: Option<Arc<Model>>,
     camera: Camera,
     picture: Option<Picture>,
-    drag: Option<Point<Pixels>>,
+    /// Where the mouse was last, while it's dragging the part, and whether that moves it instead of spinning it.
+    drag: Option<(Point<Pixels>, bool)>,
+    /// Where the preview is on screen.
+    stage: Bounds<Pixels>,
     /// The setting whose slider you're holding.
     sliding: Option<String>,
     /// Where each slider is on screen.
@@ -122,6 +125,7 @@ impl Knurlr {
             camera: Camera::default(),
             picture: None,
             drag: None,
+            stage: Bounds::default(),
             sliding: None,
             tracks: HashMap::new(),
             menu: None,
@@ -164,14 +168,15 @@ impl Knurlr {
             .iter()
             .map(|setting| {
                 let id = setting.id.clone();
+                let this_value = &self.values[&id];
                 match &setting.kind {
                     Kind::Choice { .. } => Control::Choice,
                     Kind::Number {
                         min,
                         max,
                         step,
-                        default,
                         unit,
+                        ..
                     } => {
                         let (min, max) = (*min, *max);
                         let hint = format!("{} goes from {min} to {max} {unit}", setting.label);
@@ -180,7 +185,7 @@ impl Knurlr {
                                 .min(min)
                                 .max(max)
                                 .step(*step)
-                                .default_value(plain(&(*default).into()))
+                                .default_value(plain(this_value))
                         });
                         // Leaving the field settles whatever was typed: the nearest number that fits,
                         // or the last good one if it wasn't a number.
@@ -236,7 +241,49 @@ impl Knurlr {
             && self.generators[self.current].takes_units(units)
         {
             self.values.insert("units".into(), units.into());
+            for setting in &self.generators[self.current].settings {
+                if let Some(found) = setting.in_units.get(units) {
+                    self.values.insert(setting.id.clone(), found.default.into());
+                }
+            }
         }
+    }
+
+    /// Puts the numbers in the text fields that go with these units, after `values` changed underneath them.
+    fn refill(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (setting, control) in self.generators[self.current]
+            .settings
+            .iter()
+            .zip(&self.controls)
+        {
+            if let Control::Number(state) = control
+                && !setting.in_units.is_empty()
+            {
+                let text = plain(&self.values[&setting.id]);
+                state
+                    .clone()
+                    .update(cx, |state, cx| state.set_value(text, window, cx));
+            }
+        }
+    }
+
+    /// Switches units and keeps the real size: 1 in becomes 25.4 mm.
+    fn change_units(&mut self, to: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let from = self.values.get("units").and_then(Value::as_str);
+        if let Some(from) = from.and_then(millimeters)
+            && let Some(to) = millimeters(to)
+        {
+            for setting in &self.generators[self.current].settings {
+                if !setting.in_units.is_empty()
+                    && let Some(number) = self.values.get(&setting.id).and_then(Value::as_f64)
+                {
+                    let number = (number * from / to * 100.0).round() / 100.0;
+                    self.values.insert(setting.id.clone(), number.into());
+                }
+            }
+        }
+        self.set("units", to.into(), cx);
+        self.refill(window, cx);
     }
 
     fn set(&mut self, id: &str, value: Value, cx: &mut Context<Self>) {
@@ -429,6 +476,7 @@ impl Knurlr {
                     if now.units.is_some() && now.units != this.units && !this.generators.is_empty() {
                         this.units = now.units;
                         this.match_units();
+                        this.refill(window, cx);
                         cx.notify();
                     }
                     if this.done && this.edits() {
@@ -529,13 +577,34 @@ impl Knurlr {
                     if event.click_count == 2 {
                         this.camera = Camera::default();
                     }
-                    this.drag = Some(event.position);
+                    this.drag = Some((event.position, event.modifiers.shift));
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.drag = Some((event.position, true));
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.drag = Some((event.position, true));
                     cx.notify();
                 }),
             )
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| {
                 let notches = f32::from(event.delta.pixel_delta(px(20.)).y) / 60.;
-                this.camera.zoom = (this.camera.zoom * 1.15f32.powf(notches)).clamp(0.5, 12.);
+                let before = this.camera.zoom;
+                this.camera.zoom = (before * 1.15f32.powf(notches)).clamp(0.5, 40.);
+                // Whatever's under the mouse stays there.
+                let from_middle = event.position - this.stage.center();
+                let (right, up) = this.in_radii(from_middle);
+                let shift = 1. / this.camera.zoom - 1. / before;
+                this.camera.pan[0] += right * shift;
+                this.camera.pan[1] += up * shift;
                 cx.notify();
             }))
             .child(
@@ -545,7 +614,10 @@ impl Knurlr {
                         let scale = window.scale_factor();
                         let pixels = |length: Pixels| (f32::from(length) * scale).round().max(1.) as usize;
                         let size = (pixels(bounds.size.width), pixels(bounds.size.height));
-                        let image = this.update(cx, |this, cx| this.picture(size, window, cx));
+                        let image = this.update(cx, |this, cx| {
+                            this.stage = bounds;
+                            this.picture(size, window, cx)
+                        });
                         if let Some(image) = image {
                             window.paint_image(bounds, bounds, Corners::all(px(14.)), image, 0, false).ok();
                         }
@@ -560,6 +632,15 @@ impl Knurlr {
                     .left(px(18.))
                     .bottom(px(13.))
                     .child(look::readout(size, 16.).text_color(rgb(look::MUTED)))
+            }))
+            .children((self.model.is_some() && self.camera == Camera::default()).then(|| {
+                div()
+                    .absolute()
+                    .right(px(18.))
+                    .bottom(px(15.))
+                    .text_size(px(11.5))
+                    .text_color(rgb(look::DIM))
+                    .child("Drag to spin, right-drag to move, scroll to zoom")
             }))
             .children(hint.map(|(hint, color)| {
                 div()
@@ -590,6 +671,16 @@ impl Knurlr {
                             .child("Open it and turn on Preferences > Network > MCP Server. Knurlr will connect by itself."),
                     )
             }))
+    }
+
+    /// A distance on screen, right and up, where 1 is the part's radius at normal zoom.
+    fn in_radii(&self, distance: Point<Pixels>) -> (f32, f32) {
+        let size = self.stage.size;
+        let radius = (f32::from(size.width.min(size.height)) * FILL).max(1.);
+        (
+            f32::from(distance.x) / radius,
+            -f32::from(distance.y) / radius,
+        )
     }
 
     /// Moves a slider to wherever the mouse is.
@@ -648,9 +739,12 @@ impl Knurlr {
                 &short,
                 chosen,
                 text,
-                move |index, _, cx| {
-                    let value = values[index].as_str().into();
-                    this.update(cx, |this, cx| this.set(&id, value, cx));
+                move |index, window, cx| {
+                    let value = values[index].as_str();
+                    this.update(cx, |this, cx| match id.as_str() {
+                        "units" => this.change_units(value, window, cx),
+                        _ => this.set(&id, value.into(), cx),
+                    });
                 },
             ))
     }
@@ -709,7 +803,8 @@ impl Knurlr {
             .text_color(rgb(look::DIM));
         let cell = div().flex_1().min_w_0().flex().flex_col().gap(px(7.));
 
-        if setting.picks.is_empty() {
+        let offered = setting.picks(&self.values);
+        if offered.is_empty() {
             let place = ((value - min) / (max - min)).clamp(0., 1.) as f32;
             let typed = state.read(cx).value();
             let width = typed
@@ -766,7 +861,7 @@ impl Knurlr {
         let toggle = setting.id.clone();
         let picks = open.then(|| {
             let id = setting.id.clone();
-            let rows = setting.picks.chunks(4).enumerate().map(|(row, picks)| {
+            let rows = offered.chunks(4).enumerate().map(|(row, picks)| {
                 div()
                     .flex()
                     .children(picks.iter().enumerate().map(|(column, pick)| {
@@ -1108,18 +1203,24 @@ impl Render for Knurlr {
                 }
             })
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if event.pressed_button != Some(MouseButton::Left) {
+                if event.pressed_button.is_none() {
                     if this.drag.take().is_some() | this.sliding.take().is_some() {
                         cx.notify();
                     }
                 } else if let Some(id) = this.sliding.clone() {
                     this.slide(&id, event.position, window, cx);
-                } else if let Some(last) = this.drag {
+                } else if let Some((last, true)) = this.drag {
+                    let (right, up) = this.in_radii(event.position - last);
+                    this.camera.pan[0] += right / this.camera.zoom;
+                    this.camera.pan[1] += up / this.camera.zoom;
+                    this.drag = Some((event.position, true));
+                    cx.notify();
+                } else if let Some((last, false)) = this.drag {
                     let moved = event.position - last;
                     this.camera.turn -= f32::from(moved.x) * 0.01;
                     this.camera.tilt =
                         (this.camera.tilt + f32::from(moved.y) * 0.01).clamp(-1.57, 1.57);
-                    this.drag = Some(event.position);
+                    this.drag = Some((event.position, false));
                     cx.notify();
                 }
             }))

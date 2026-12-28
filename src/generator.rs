@@ -45,9 +45,28 @@ pub struct Setting {
     /// Common values for a number, offered in a dropdown. Without them it gets a slider.
     #[serde(default)]
     pub picks: Vec<f64>,
+    /// Where a number starts and what its dropdown offers, for each choice of the "units" setting.
+    #[serde(default)]
+    pub in_units: BTreeMap<String, InUnits>,
     /// Only show it while other settings have these values.
     #[serde(default)]
     pub show_if: BTreeMap<String, Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct InUnits {
+    pub default: f64,
+    pub picks: Vec<f64>,
+}
+
+/// How many millimeters are in one of these.
+pub fn millimeters(units: &str) -> Option<f64> {
+    match units {
+        "mm" => Some(1.0),
+        "cm" => Some(10.0),
+        "in" => Some(25.4),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -77,6 +96,15 @@ impl Setting {
             Kind::Number { default, .. } => (*default).into(),
             Kind::Switch { default } => (*default).into(),
         }
+    }
+
+    /// The common values to offer right now.
+    pub fn picks(&self, values: &Values) -> &[f64] {
+        values
+            .get("units")
+            .and_then(Value::as_str)
+            .and_then(|units| self.in_units.get(units))
+            .map_or(&self.picks, |found| &found.picks)
     }
 
     pub fn is_shown(&self, values: &Values) -> bool {
@@ -216,6 +244,11 @@ mod tests {
                         min, max, default, ..
                     } => assert!((min..=max).contains(&default), "{}", setting.id),
                     Kind::Switch { .. } => {}
+                }
+                for (units, found) in &setting.in_units {
+                    assert!(generator.takes_units(units), "{}: {units}", setting.id);
+                    assert!(millimeters(units).is_some());
+                    assert!(found.picks.contains(&found.default));
                 }
                 for other in setting.show_if.keys() {
                     assert!(
