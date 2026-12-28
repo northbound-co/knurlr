@@ -1033,6 +1033,11 @@ impl Render for Knurlr {
                         .child(
                             div()
                                 .id("pin")
+                                // The title bar treats a press as dragging the window, unless something covers it.
+                                .occlude()
+                                .on_mouse_down(MouseButton::Left, |_, window, _| {
+                                    window.prevent_default()
+                                })
                                 .cursor_pointer()
                                 .px(px(8.))
                                 .py(px(6.))
