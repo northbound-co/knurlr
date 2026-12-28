@@ -287,7 +287,7 @@ mod tests {
                         crate::view3d::draw(&model, crate::view3d::Camera::default(), 1180, 1130);
                         let drawn = drawing.elapsed().as_millis();
                         println!(
-                            "{name}: {x:.2} x {y:.2} x {z:.2} mm, built in {built} ms, drawn in {drawn} ms"
+                            "{name}: {x:.2} x {y:.2} x {z:.2}mm, built in {built} ms, drawn in {drawn} ms"
                         );
                         if model.faults > 0 {
                             wrong.push(name);
@@ -332,63 +332,63 @@ mod tests {
                 "rod(4, 16)",
                 4.0,
                 json!({}),
-                "8 mm wall: M8 coarse, 1.25 mm pitch",
+                "8mm wall: M8 coarse, 1.25mm pitch",
             ),
             (
                 "tapped hole",
                 "cut(rod(9, 10), rod(3.4, 14, -2))",
                 3.4,
                 json!({}),
-                "6.8 mm hole: M8 coarse, 1.25 mm pitch",
+                "6.8mm hole: M8 coarse, 1.25mm pitch",
             ),
             (
                 "blind hole",
                 "cut(rod(9, 12), rod(2.5, 9, 3))",
                 2.5,
                 json!({}),
-                "5 mm hole: M6 coarse, 1 mm pitch",
+                "5mm hole: M6 coarse, 1mm pitch",
             ),
             (
                 "shoulder",
                 "join(rod(3, 14), rod(6, 4, -4))",
                 3.0,
                 json!({}),
-                "6 mm wall: M6 coarse, 1 mm pitch",
+                "6mm wall: M6 coarse, 1mm pitch",
             ),
             (
                 "odd size",
                 "rod(4.6, 14)",
                 4.6,
                 json!({}),
-                "nuts won't fit this wall. For M10 coarse, make it 10 mm wide.",
+                "nuts won't fit this wall. For M10 coarse, make it 10mm wide.",
             ),
             (
                 "ten long",
                 "rod(5, 30)",
                 5.0,
                 json!({"whole": false}),
-                "10 mm wall: M10 coarse, 1.5 mm pitch",
+                "10mm wall: M10 coarse, 1.5mm pitch",
             ),
             (
                 "flipped",
                 "rod(5, 30)",
                 5.0,
                 json!({"whole": false, "flip": true}),
-                "10 mm wall: M10 coarse, 1.5 mm pitch",
+                "10mm wall: M10 coarse, 1.5mm pitch",
             ),
             (
                 "loose peg",
                 "join(rod(4, 14), rod(7, 4, -4))",
                 4.0,
                 json!({"clearance": 0.3}),
-                "8 mm wall: M8 coarse, 1.25 mm pitch",
+                "8mm wall: M8 coarse, 1.25mm pitch",
             ),
             (
                 "loose hole",
                 "cut(rod(9, 10), rod(3.4, 14, -2))",
                 3.4,
                 json!({"clearance": 0.3}),
-                "6.8 mm hole: M8 coarse, 1.25 mm pitch",
+                "6.8mm hole: M8 coarse, 1.25mm pitch",
             ),
             (
                 "tube",
@@ -402,42 +402,42 @@ mod tests {
                 "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
                 4.45435,
                 json!({"thread": "Custom", "pitch": 2}),
-                "There's only 0.99 mm of material around this hole, and these threads cut 1.08 mm deep, so they'd break through. Try Custom with a 1.5 mm pitch or finer, or make it thicker.",
+                "There's only 0.99mm of material around this hole, and these threads cut 1.08mm deep, so they'd break through. Try Custom with a 1.5mm pitch or finer, or make it thicker.",
             ),
             (
                 "fine peg",
                 "rod(4, 16)",
                 4.0,
                 json!({"thread": "Fine"}),
-                "8 mm wall: M8 fine, 1 mm pitch",
+                "8mm wall: M8 fine, 1mm pitch",
             ),
             (
                 "fine hole",
                 "cut(rod(9, 10), rod(3.5, 14, -2))",
                 3.5,
                 json!({"thread": "Fine"}),
-                "7 mm hole: M8 fine, 1 mm pitch",
+                "7mm hole: M8 fine, 1mm pitch",
             ),
             (
                 "coarse hole, fine thread",
                 "cut(rod(9, 10), rod(3.4, 14, -2))",
                 3.4,
                 json!({"thread": "Fine"}),
-                "For M8 fine, make it 7 mm wide.",
+                "For M8 fine, make it 7mm wide.",
             ),
             (
-                "8 mm hole",
+                "8mm hole",
                 "cut(rod(9, 10), rod(4, 14, -2))",
                 4.0,
                 json!({}),
-                "An M8 bolt just slides through this hole. For M8 coarse, make it 6.8 mm wide.",
+                "An M8 bolt just slides through this hole. For M8 coarse, make it 6.8mm wide.",
             ),
             (
                 "custom that's standard",
                 "rod(4, 16)",
                 4.0,
                 json!({"thread": "Custom", "pitch": 1}),
-                "8 mm wall: M8 fine, 1 mm pitch",
+                "8mm wall: M8 fine, 1mm pitch",
             ),
             (
                 "custom that isn't",
@@ -458,7 +458,7 @@ mod tests {
                 "cut(rod(6, 40), rod(5.1, 50, -5))",
                 6.0,
                 json!({}),
-                "This wall is only 0.9 mm thick, and these threads cut 0.95 mm deep, so they'd break through. Switch to Fine, or make it thicker.",
+                "This wall is only 0.9mm thick, and these threads cut 0.95mm deep, so they'd break through. Switch to Fine, or make it thicker.",
             ),
             ("too short", "rod(4, 1)", 4.0, json!({}), "too short"),
         ];
@@ -532,7 +532,7 @@ mod tests {
                 "testRim(0)",
                 "testFlat",
                 json!({"distance": 1.2}),
-                "1.2 mm lower",
+                "1.2mm lower",
                 Some((49.0, 7.8)),
             ),
             (
@@ -540,7 +540,7 @@ mod tests {
                 "testRim(0)",
                 "testFlat",
                 json!({"distance": 2, "way": "Higher"}),
-                "2 mm higher",
+                "2mm higher",
                 Some((49.0, 11.0)),
             ),
             (
@@ -548,7 +548,7 @@ mod tests {
                 "testRim(0.5)",
                 "testCone",
                 json!({"distance": 1.4}),
-                "1.4 mm lower",
+                "1.4mm lower",
                 Some((49.0, 7.6)),
             ),
             (
@@ -556,7 +556,7 @@ mod tests {
                 "testRim(1.5)",
                 "testCone",
                 json!({"distance": 0.5}),
-                "0.5 mm lower",
+                "0.5mm lower",
                 Some((49.0, 8.5)),
             ),
             (
@@ -572,7 +572,7 @@ mod tests {
                 "testRim(1)",
                 "testCone",
                 json!({"distance": 1, "way": "Higher"}),
-                "1 mm higher",
+                "1mm higher",
                 Some((49.0, 10.0)),
             ),
             (
@@ -580,7 +580,7 @@ mod tests {
                 "testRim(0.5)",
                 "testCone",
                 json!({"distance": 0.05, "units": "in"}),
-                "0.05 in lower",
+                "0.05in lower",
                 Some((49.0, 7.73)),
             ),
             (
@@ -588,7 +588,7 @@ mod tests {
                 "testRing()",
                 "testFlat",
                 json!({"moves": "Outer", "distance": 3}),
-                "3 mm lower",
+                "3mm lower",
                 Some((58.0, 6.0)),
             ),
             (
@@ -596,7 +596,7 @@ mod tests {
                 "testRod(20, 10, 0)",
                 "testFlat",
                 json!({"moves": "Outer", "distance": 4}),
-                "4 mm lower",
+                "4mm lower",
                 Some((20.0, 6.0)),
             ),
             (
@@ -604,7 +604,7 @@ mod tests {
                 "testRod(20, 10, 0)",
                 "testFlat",
                 json!({"moves": "Outer", "distance": 4, "way": "Higher"}),
-                "4 mm higher",
+                "4mm higher",
                 Some((20.0, 14.0)),
             ),
             (
@@ -612,7 +612,7 @@ mod tests {
                 "testRod(20, 10, 0)",
                 "testFlat",
                 json!({"distance": 4, "way": "Higher"}),
-                "Middle: 4 mm higher",
+                "Middle: 4mm higher",
                 None,
             ),
             (
@@ -620,7 +620,7 @@ mod tests {
                 "testRod(20, 10, 0)",
                 "testFlat",
                 json!({"distance": 4}),
-                "Middle: 4 mm lower",
+                "Middle: 4mm lower",
                 None,
             ),
             (

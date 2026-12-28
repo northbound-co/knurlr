@@ -3,7 +3,7 @@ const [size, pitch] = METRIC[settings.size];
 const radius = (size - settings.clearance) / 2 * mm;
 const length = settings.length * mm;
 if (settings.threads) {
-    tell(`${settings.size} coarse, ${pitch} mm pitch`);
+    tell(`${settings.size} coarse, ${pitch}mm pitch`);
     if (!settings.clearance) tell("No print clearance, so it'll be tight if you print it");
 }
 

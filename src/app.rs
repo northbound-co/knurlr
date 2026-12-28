@@ -179,7 +179,7 @@ impl Knurlr {
                         ..
                     } => {
                         let (min, max) = (*min, *max);
-                        let hint = format!("{} goes from {min} to {max} {unit}", setting.label);
+                        let hint = format!("{} goes from {min} to {max}{unit}", setting.label);
                         let state = cx.new(|cx| {
                             InputState::new(window, cx)
                                 .min(min)
@@ -559,7 +559,7 @@ impl Knurlr {
         // Measured off the preview mesh, which cuts corners on round things by a hair.
         let size = self.model.as_ref().filter(|_| !self.edits()).map(|model| {
             let [x, y, z] = model.size.map(|meters| (meters * 10_000.0).round() / 10.0);
-            format!("{x} × {y} × {z} mm")
+            format!("{x} × {y} × {z}mm")
         });
         let refusal = self.refusal.clone().map(|why| (why, look::CORAL));
         let hint = self.hint.clone().map(|hint| (hint, look::TEXT));
@@ -1017,7 +1017,7 @@ impl Knurlr {
             .as_ref()
             .map(|model| model.told.clone())
             .unwrap_or_default();
-        // "8 mm hole: M8 coarse, 1.25 mm pitch" reads as a heading, a small line above it and one below.
+        // "8mm hole: M8 coarse, 1.25mm pitch" reads as a heading, a small line above it and one below.
         let about = told.iter().find_map(|line| line.split_once(": "));
         let title = generator
             .map(|found| found.title(&self.values))

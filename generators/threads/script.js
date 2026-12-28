@@ -6,7 +6,7 @@ if (!walls.length) {
 }
 const round = value => Math.round(value * 100) / 100;
 
-// A hole drilled for M8 is about 6.8 mm wide, so holes match on the drill size and pegs on the full size.
+// A hole drilled for M8 is about 6.8mm wide, so holes match on the drill size and pegs on the full size.
 const drill = ([size, pitch], hole) => hole ? size - pitch : size;
 const custom = settings.thread === "Custom", fine = settings.thread === "Fine";
 
@@ -21,7 +21,7 @@ function match(wall) {
     const fits = found => off(found) <= (wall.hole ? found.sizes[1] * 0.15 : 0.05);
     const nearest = options.reduce((best, next) => off(next) < off(best) ? next : best);
     if (fits(nearest)) return { ...nearest, fits: true };
-    // An 8 mm hole is most likely meant for an M8 bolt.
+    // An 8mm hole is most likely meant for an M8 bolt.
     const meant = wall.hole && options.find(found => Math.abs(found.sizes[0] - width) <= 0.25);
     return { ...(meant || nearest), fits: false, slides: !!meant };
 }
@@ -39,10 +39,10 @@ function tooThin(wall, solidTo, cuts, needs, slack) {
     const width = wall.radius * 2 / mm;
     const fineFits = !custom && !fine && Object.values(FINE).some(sizes =>
         Math.abs(drill(sizes, wall.hole) - width) <= (wall.hole ? sizes[1] * 0.15 : 0.05) && sizes[1] <= most);
-    const what = wall.hole ? `There's only ${round(thick / mm)} mm of material around this hole` : `This wall is only ${round(thick / mm)} mm thick`;
+    const what = wall.hole ? `There's only ${round(thick / mm)}mm of material around this hole` : `This wall is only ${round(thick / mm)}mm thick`;
     const fix = fineFits ? "Switch to Fine, or make it thicker."
-        : best > 0 ? `Try Custom with a ${best} mm pitch or finer, or make it thicker.` : "Make it thicker.";
-    return `${what}, and these threads cut ${round(cuts / mm)} mm deep, so they'd break through. ${fix}`;
+        : best > 0 ? `Try Custom with a ${best}mm pitch or finer, or make it thicker.` : "Make it thicker.";
+    return `${what}, and these threads cut ${round(cuts / mm)}mm deep, so they'd break through. ${fix}`;
 }
 
 function thread(body, wall) {
@@ -51,8 +51,8 @@ function thread(body, wall) {
     const slack = settings.clearance / 2 * mm;
     const full = standard && wall.hole ? found.sizes[0] / 2 * mm - wall.radius : 0.5413 * pitch;
     const surface = wall.radius - out * slack, deepest = surface - out * full;
-    const width = `${round(wall.radius * 2 / mm)} mm ${wall.hole ? "hole" : "wall"}`;
-    if (deepest <= pitch * 0.2) ask(`A ${round(pitch / mm)} mm pitch is too coarse for a ${width}`);
+    const width = `${round(wall.radius * 2 / mm)}mm ${wall.hole ? "hole" : "wall"}`;
+    if (deepest <= pitch * 0.2) ask(`A ${round(pitch / mm)}mm pitch is too coarse for a ${width}`);
 
     // Right under a smooth wall it's all solid. Under old threads it's mostly grooves.
     const under = Array.from({ length: 9 }, (_, i) => wall.from + (wall.to - wall.from) * (i + 0.7) / 9.4);
@@ -66,7 +66,7 @@ function thread(body, wall) {
     const cut_short = !settings.whole && settings.length * mm < to - from;
     if (cut_short && settings.flip) from = to - settings.length * mm;
     else if (cut_short) to = from + settings.length * mm;
-    if (to - from < pitch) ask(`That's too short for a ${round(pitch / mm)} mm pitch`);
+    if (to - from < pitch) ask(`That's too short for a ${round(pitch / mm)}mm pitch`);
     const blocked = (end, way) => Math.abs(end - (way < 0 ? wall.from : wall.to)) > 1e-9
         || solidShare(wall, body, wall.radius + out * pitch * 0.1, [0.25, 0.5, 1, 1.5].map(k => end + way * k * pitch)) > 0;
     const stops = [blocked(from, -1), blocked(to, 1)];
@@ -100,10 +100,10 @@ function thread(body, wall) {
     op.delete([path, wire, ...profile]);
     if (done.length !== 1) ask("That would cut the part in two. Try a finer pitch.");
     if (standard) {
-        tell(`${width}: ${found.name} ${found.kind}, ${round(pitch / mm)} mm pitch`);
+        tell(`${width}: ${found.name} ${found.kind}, ${round(pitch / mm)}mm pitch`);
     } else {
-        tell(`${width}: ${found?.slides ? `too wide for ${found.name}` : "not a standard size"}, ${round(pitch / mm)} mm pitch`);
-        const wanted = found && `For ${found.name} ${found.kind}, make it ${Math.round(drill(found.sizes, wall.hole) * 10) / 10} mm wide.`;
+        tell(`${width}: ${found?.slides ? `too wide for ${found.name}` : "not a standard size"}, ${round(pitch / mm)}mm pitch`);
+        const wanted = found && `For ${found.name} ${found.kind}, make it ${Math.round(drill(found.sizes, wall.hole) * 10) / 10}mm wide.`;
         if (found?.slides) warn(`An ${found.name} bolt just slides through this hole. ${wanted}`);
         else warn(`Store-bought ${wall.hole ? "bolts" : "nuts"} won't fit this ${wall.hole ? "hole" : "wall"}. ${wanted || "It only fits a part made to match."}`);
     }

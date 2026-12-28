@@ -7,7 +7,7 @@ if (!picked.length) {
 if (picked.length > 1) wait("Pick just one face at a time");
 const [face] = picked, [body] = find.bodies([face]).bodies;
 const scale = { mm: 0.001, cm: 0.01, in: 0.0254 }[settings.units];
-const say = length => `${Math.round(Math.abs(length) / scale * 100) / 100} ${settings.units}`;
+const say = length => `${Math.round(Math.abs(length) / scale * 100) / 100}${settings.units}`;
 
 const kind = ev.geometryClasses([face]).classes[0];
 const { Plane, Cone, Circle, Line, Cylinder } = enums.Class;
@@ -61,7 +61,7 @@ if (change < 0) {
         let good = moving.height, bad = goal;
         for (let i = 0; i < 14; i++) { const half = (good + bad) / 2; if (holds(half)) good = half; else bad = half; }
         const most = Math.floor((staying.height - good) / scale * 100) / 100;
-        ask(`That would cut right through the part. ${most > 0 ? `The ${name(moving)} can go about ${most} ${settings.units} lower than the ${name(staying)}, and no further.` : "It's too thin to go any lower here."}`);
+        ask(`That would cut right through the part. ${most > 0 ? `The ${name(moving)} can go about ${most}${settings.units} lower than the ${name(staying)}, and no further.` : "It's too thin to go any lower here."}`);
     }
 } else {
     const middle = [0.3, 0.6, 0.9].flatMap(up => places.map(k => solidShare(axis, body,
