@@ -378,14 +378,14 @@ mod tests {
                 "tube",
                 "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
                 4.45435,
-                json!({"thread": "Custom pitch", "pitch": 1}),
+                json!({"thread": "Custom", "pitch": 1}),
                 "bolts won't fit this hole.",
             ),
             (
                 "thin tube",
                 "cut(rod(5.4446, 40), rod(4.45435, 50, -5))",
                 4.45435,
-                json!({"thread": "Custom pitch", "pitch": 2}),
+                json!({"thread": "Custom", "pitch": 2}),
                 "too thin",
             ),
             (
@@ -420,14 +420,14 @@ mod tests {
                 "custom that's standard",
                 "rod(4, 16)",
                 4.0,
-                json!({"thread": "Custom pitch", "pitch": 1}),
+                json!({"thread": "Custom", "pitch": 1}),
                 "8 mm wall: M8 fine, 1 mm pitch",
             ),
             (
                 "custom that isn't",
                 "rod(4, 16)",
                 4.0,
-                json!({"thread": "Custom pitch", "pitch": 2.2}),
+                json!({"thread": "Custom", "pitch": 2.2}),
                 "It only fits a part made to match.",
             ),
             (

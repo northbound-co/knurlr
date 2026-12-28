@@ -124,12 +124,18 @@ fn steel(normal: V3) -> [f32; 3] {
     let key = smooth(0.45, 0.97, dot(bounce, normalize([-0.55, 0.62, 0.56]))) * 0.75;
     let strip = smooth(0.80, 0.97, dot(bounce, normalize([0.93, 0.18, 0.05]))) * 0.55;
     let soft = 0.17 * dot(normal, normalize([-0.35, 0.65, 0.68])).max(0.0);
-    let light = room + key + strip + soft;
-    let shade = |tint: f32| {
-        let x = light * tint * 1.15;
+    // The strip light is a sunset: orange from the right, a little pink from the left.
+    let blush = smooth(0.6, 1.0, dot(bounce, normalize([-0.97, -0.25, -0.1]))) * 0.16;
+    let light = room + key + soft;
+    let shade = |tint: f32, warm: f32, pink: f32| {
+        let x = (light * tint + strip * warm + blush * pink) * 1.15;
         (x * (1.0 + x * 0.25) / (1.0 + x)).powf(1.0 / 2.2) * 255.0
     };
-    [shade(0.95), shade(0.98), shade(1.05)]
+    [
+        shade(0.95, 1.5, 1.4),
+        shade(0.98, 0.62, 0.35),
+        shade(1.05, 0.3, 0.95),
+    ]
 }
 
 struct Corner {

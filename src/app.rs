@@ -1,53 +1,38 @@
 //! The window: a 3D view on the left, the settings on the right.
 
 use crate::{
-    generator::{self, Generator, Kind, Values, plain},
+    generator::{self, Generator, Kind, Setting, Values, plain},
+    look::{self, Dial, Dials},
     plasticity::{self, Problem},
     view3d::{Camera, Model, draw},
 };
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, IndexPath, Sizable as _, Theme, TitleBar,
-    button::{Button, ButtonVariants as _, Toggle, ToggleVariants as _},
-    input::{InputEvent, InputState, NumberInput},
-    select::{SearchableVec, Select, SelectEvent, SelectState},
-    switch::Switch,
+    Theme, TitleBar,
+    input::{Input, InputEvent, InputState},
 };
 use gpui_kit::{prelude::*, *};
 use image::{Frame, RgbaImage};
 use serde_json::Value;
 use std::{sync::Arc, time::Duration, time::SystemTime};
 
-type Choices = SelectState<SearchableVec<SharedString>>;
-
-const VIOLET: u32 = 0x7C5CE6;
-const LAVENDER: u32 = 0xB09CFF;
-
-/// Machine shop colors: dark iron, with violet for the things you press.
+/// Hands the Northbound colors to the ready-made parts, like text fields and window buttons.
 pub fn paint_theme(cx: &mut App) {
     Theme::update(cx, |theme| {
-        let violet: Hsla = rgb(VIOLET).into();
-        theme.background = rgb(0x17181A).into();
-        theme.title_bar = rgb(0x1D1F22).into();
-        theme.title_bar_border = rgb(0x2B2E33).into();
-        theme.border = rgb(0x2F3338).into();
-        theme.input = rgb(0x3A3F46).into();
-        theme.foreground = rgb(0xE6E4DF).into();
-        theme.muted_foreground = rgb(0x9A9EA5).into();
-        theme.popover = rgb(0x212428).into();
-        theme.ring = violet;
-        theme.primary = violet;
-        theme.primary_hover = rgb(0x8D70F0).into();
-        theme.primary_active = rgb(0x6A4BD0).into();
-        theme.primary_foreground = rgb(0xFFFFFF).into();
-        theme.button_primary = violet;
-        theme.button_primary_hover = rgb(0x8D70F0).into();
-        theme.button_primary_active = rgb(0x6A4BD0).into();
-        theme.button_primary_foreground = rgb(0xFFFFFF).into();
+        theme.background = rgb(look::BG_TOP).into();
+        theme.title_bar = rgb(look::BG_TOP).into();
+        theme.title_bar_border = rgb(look::BG_TOP).into();
+        theme.border = rgb(look::SEGMENT_BOTTOM).into();
+        theme.foreground = rgb(look::TEXT).into();
+        theme.muted_foreground = rgb(look::MUTED).into();
+        theme.popover = rgb(look::DECK_TOP).into();
+        theme.ring = rgb(look::AMBER).into();
+        theme.primary = rgb(look::ORANGE).into();
+        theme.primary_foreground = rgb(look::TEXT).into();
     });
 }
 
 enum Control {
-    Choice(Entity<Choices>),
+    Choice,
     Number(Entity<InputState>),
     Switch,
 }
@@ -68,7 +53,6 @@ struct Picture {
 
 pub struct Knurlr {
     generators: Vec<Generator>,
-    picker: Option<Entity<Choices>>,
     current: usize,
     controls: Vec<Control>,
     values: Values,
@@ -89,6 +73,11 @@ pub struct Knurlr {
     camera: Camera,
     picture: Option<Picture>,
     drag: Option<Point<Pixels>>,
+    /// The knob you're turning: its setting, where the mouse started, and where the knob started.
+    turning: Option<(String, Point<Pixels>, f32)>,
+    dials: Dials,
+    /// Whether the mouse is over the main button, and whether it's pressed.
+    button: (bool, bool),
     /// The settings changed since the last preview started.
     stale: bool,
     previewing: bool,
@@ -105,7 +94,6 @@ impl Knurlr {
         };
         let mut this = Self {
             generators,
-            picker: None,
             current: 0,
             controls: Vec::new(),
             values: Values::new(),
@@ -121,45 +109,15 @@ impl Knurlr {
             camera: Camera::default(),
             picture: None,
             drag: None,
+            turning: None,
+            dials: Dials::default(),
+            button: (false, false),
             stale: false,
             previewing: false,
             making: false,
             pinned: false,
             watching: Vec::new(),
         };
-        if this.generators.len() > 1 {
-            let names = this
-                .generators
-                .iter()
-                .map(|found| found.name.clone().into())
-                .collect::<Vec<SharedString>>();
-            let picker = cx.new(|cx| {
-                SelectState::new(
-                    SearchableVec::new(names),
-                    Some(IndexPath::new(0)),
-                    window,
-                    cx,
-                )
-            });
-            cx.subscribe_in(
-                &picker,
-                window,
-                |this, _, event: &SelectEvent<SearchableVec<SharedString>>, window, cx| {
-                    let SelectEvent::Confirm(Some(name)) = event else {
-                        return;
-                    };
-                    if let Some(index) = this
-                        .generators
-                        .iter()
-                        .position(|found| found.name == name.as_ref())
-                    {
-                        this.open(index, window, cx);
-                    }
-                },
-            )
-            .detach();
-            this.picker = Some(picker);
-        }
         if !this.generators.is_empty() {
             this.open(0, window, cx);
         }
@@ -187,28 +145,7 @@ impl Knurlr {
             .map(|setting| {
                 let id = setting.id.clone();
                 match &setting.kind {
-                    Kind::Choice { options, default } => {
-                        let chosen = options
-                            .iter()
-                            .position(|option| option == default)
-                            .map(IndexPath::new);
-                        let options = options
-                            .iter()
-                            .map(|option| option.clone().into())
-                            .collect::<Vec<SharedString>>();
-                        let state = cx.new(|cx| {
-                            SelectState::new(SearchableVec::new(options), chosen, window, cx)
-                        });
-                        self.watching.push(cx.subscribe(
-                            &state,
-                            move |this, _, event: &SelectEvent<SearchableVec<SharedString>>, cx| {
-                                if let SelectEvent::Confirm(Some(value)) = event {
-                                    this.set(&id, value.as_ref().into(), cx);
-                                }
-                            },
-                        ));
-                        Control::Choice(state)
-                    }
+                    Kind::Choice { .. } => Control::Choice,
                     Kind::Number {
                         min,
                         max,
@@ -280,6 +217,29 @@ impl Knurlr {
         self.values.insert(id.to_owned(), value);
         self.note = None;
         self.preview(cx);
+    }
+
+    /// Sets a number from its knob instead of its text field.
+    fn dial(&mut self, id: &str, to: f64, window: &mut Window, cx: &mut Context<Self>) {
+        let settings = &self.generators[self.current].settings;
+        let Some(index) = settings.iter().position(|setting| setting.id == id) else {
+            return;
+        };
+        let (Kind::Number { min, max, step, .. }, Control::Number(state)) =
+            (&settings[index].kind, &self.controls[index])
+        else {
+            return;
+        };
+        let to = (min + ((to - min) / step).round() * step).clamp(*min, *max);
+        let value: Value = ((to * 1000.0).round() / 1000.0).into();
+        if self.values.get(id) == Some(&value) {
+            return;
+        }
+        state
+            .clone()
+            .update(cx, |state, cx| state.set_value(plain(&value), window, cx));
+        self.bad_number.take_if(|(bad, _)| bad == id);
+        self.set(id, value, cx);
     }
 
     /// Asks Plasticity for a fresh preview. Changes that pile up while one is running share the next one.
@@ -487,23 +447,17 @@ impl Knurlr {
     fn view(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let this = cx.entity();
         // Measured off the preview mesh, which cuts corners on round things by a hair.
-        let size = self.model.as_ref().map(|model| {
+        let size = self.model.as_ref().filter(|_| !self.edits()).map(|model| {
             let [x, y, z] = model.size.map(|meters| (meters * 10_000.0).round() / 10.0);
-            if self.edits() {
-                model.told.join("\n")
-            } else {
-                let size = format!("{x} × {y} × {z} mm");
-                [model.told.clone(), vec![size]].concat().join("\n")
-            }
+            format!("{x} × {y} × {z} mm")
         });
         let hint = self.hint.clone().filter(|_| self.link == Link::Up);
-        div()
+        look::screen()
             .id("view")
             .relative()
             .flex_1()
             .h_full()
             .overflow_hidden()
-            .bg(linear_gradient(180., linear_color_stop(rgb(0x2A2D32), 0.), linear_color_stop(rgb(0x151618), 1.)))
             .cursor(if self.drag.is_some() { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
             .on_mouse_down(
                 MouseButton::Left,
@@ -512,25 +466,6 @@ impl Knurlr {
                         this.camera = Camera::default();
                     }
                     this.drag = Some(event.position);
-                    cx.notify();
-                }),
-            )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                let Some(last) = this.drag else { return };
-                if event.pressed_button != Some(MouseButton::Left) {
-                    this.drag = None;
-                } else {
-                    let moved = event.position - last;
-                    this.camera.turn -= f32::from(moved.x) * 0.01;
-                    this.camera.tilt = (this.camera.tilt + f32::from(moved.y) * 0.01).clamp(-1.57, 1.57);
-                    this.drag = Some(event.position);
-                }
-                cx.notify();
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.drag = None;
                     cx.notify();
                 }),
             )
@@ -548,14 +483,19 @@ impl Knurlr {
                         let size = (pixels(bounds.size.width), pixels(bounds.size.height));
                         let image = this.update(cx, |this, cx| this.picture(size, window, cx));
                         if let Some(image) = image {
-                            window.paint_image(bounds, bounds, Corners::default(), image, 0, false).ok();
+                            window.paint_image(bounds, bounds, Corners::all(px(14.)), image, 0, false).ok();
                         }
                     },
                 )
                 .size_full(),
             )
+            .child(div().absolute().left(px(18.)).top(px(15.)).child(look::label("Preview").text_color(rgb(look::DIM))))
             .children(size.map(|size| {
-                div().absolute().left_4().bottom_3().text_xs().text_color(cx.theme().muted_foreground).child(size)
+                div()
+                    .absolute()
+                    .left(px(18.))
+                    .bottom(px(13.))
+                    .child(look::readout(size, 16.).text_color(rgb(look::MUTED)))
             }))
             .children(hint.map(|hint| {
                 div()
@@ -564,161 +504,447 @@ impl Knurlr {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(div().max_w(px(320.)).text_center().child(hint))
+                    .child(div().max_w(px(320.)).text_center().text_color(rgb(look::TEXT)).child(hint))
             }))
             .children((self.link == Link::Down).then(|| {
                 div()
                     .absolute()
                     .inset_0()
+                    .rounded(px(14.))
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap_2()
-                    .bg(rgba(0x151618D9))
-                    .child(div().text_lg().child("Can't reach Plasticity"))
+                    .gap_3()
+                    .bg(rgba(0x060607E0))
+                    .child(look::readout("Can't reach Plasticity", 28.))
                     .child(
                         div()
-                            .max_w(px(300.))
+                            .max_w(px(320.))
                             .text_center()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
+                            .text_color(rgb(look::MUTED))
                             .child("Open it and turn on Preferences > Network > MCP Server. Knurlr will connect by itself."),
                     )
             }))
     }
 
-    fn settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let generator = self.generators.get(self.current);
-        let rows = generator
-            .into_iter()
-            .flat_map(|generator| generator.settings.iter().zip(&self.controls))
-            .filter_map(|(setting, control)| {
-                if !setting.is_shown(&self.values) {
-                    return None;
-                }
-                let label = div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(setting.label.clone());
-                Some(match control {
-                    Control::Choice(state) => div().flex().flex_col().gap_1p5().child(label).child(
-                        Select::new(state)
-                            .id(SharedString::from(setting.id.clone()))
-                            .accessibility_label(setting.label.clone()),
-                    ),
-                    Control::Number(state) => {
-                        let Kind::Number { unit, .. } = &setting.kind else {
-                            return None;
-                        };
-                        div().flex().flex_col().gap_1p5().child(label).child(
-                            NumberInput::new(state)
-                                .accessibility_label(setting.label.clone())
-                                .suffix(
-                                    div()
-                                        .text_sm()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(unit.clone()),
-                                ),
-                        )
+    /// Paints a knob or the main button, and keeps the picture around.
+    fn painted(
+        &self,
+        id: &str,
+        dial: Dial,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let this = cx.entity();
+        let id = SharedString::from(id.to_owned());
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                this.update(cx, |this, cx| {
+                    this.dials.paint(&id, dial, bounds, window, cx)
+                });
+            },
+        )
+        .size(px(size))
+    }
+
+    fn choice(&self, setting: &Setting, options: &[String], cx: &mut Context<Self>) -> Div {
+        let this = cx.entity();
+        let (id, values) = (setting.id.clone(), options.to_vec());
+        let chosen = self
+            .values
+            .get(&id)
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let chosen = options
+            .iter()
+            .position(|option| option == chosen)
+            .unwrap_or(0);
+        // Under "Head", "Socket Head" can just say "Socket".
+        let short = options
+            .iter()
+            .map(|option| {
+                option
+                    .strip_suffix(&setting.label)
+                    .map_or(option.as_str(), str::trim_end)
+            })
+            .map(|option| SharedString::from(option.to_owned()))
+            .collect::<Vec<_>>();
+        let text = if options.len() > 6 { 11.5 } else { 13. };
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(7.))
+            .child(look::label(&setting.label))
+            .child(look::segmented(
+                setting.id.clone(),
+                &short,
+                chosen,
+                text,
+                move |index, _, cx| {
+                    let value = values[index].as_str().into();
+                    this.update(cx, |this, cx| this.set(&id, value, cx));
+                },
+            ))
+    }
+
+    fn switch(&self, setting: &Setting, cx: &mut Context<Self>) -> Div {
+        let this = cx.entity();
+        let id = setting.id.clone();
+        let on = self.values.get(&id) == Some(&Value::Bool(true));
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_2()
+            .child(look::label(&setting.label))
+            .child(div().w(px(84.)).flex_none().child(look::segmented(
+                setting.id.clone(),
+                &["Off".into(), "On".into()],
+                on as usize,
+                12.5,
+                move |index, _, cx| {
+                    this.update(cx, |this, cx| this.set(&id, (index == 1).into(), cx))
+                },
+            )))
+    }
+
+    fn number(&self, setting: &Setting, state: &Entity<InputState>, cx: &mut Context<Self>) -> Div {
+        let Kind::Number {
+            min,
+            max,
+            unit,
+            step,
+            default,
+        } = &setting.kind
+        else {
+            return div();
+        };
+        let (min, max, step, default) = (*min, *max, *step, *default);
+        let value = self
+            .values
+            .get(&setting.id)
+            .and_then(Value::as_f64)
+            .unwrap_or(default);
+        // Long ranges get more room at the small end, where you spend your time.
+        let bend = if max - min > 100. * step { 2.0 } else { 1.0 };
+        let place = (((value - min) / (max - min)).clamp(0., 1.) as f32).powf(1. / bend);
+        let bad = self
+            .bad_number
+            .as_ref()
+            .is_some_and(|(bad, _)| *bad == setting.id);
+        let color = rgb(if bad { look::CORAL } else { look::TEXT });
+        let size = if setting.big { 138. } else { 54. };
+        let dial = if setting.big {
+            Dial::Big(place)
+        } else {
+            Dial::Small(place)
+        };
+        let (grab, nudge) = (setting.id.clone(), setting.id.clone());
+        let knob = div()
+            .id(SharedString::from(format!("{}-knob", setting.id)))
+            .flex_none()
+            .size(px(size))
+            .cursor(CursorStyle::ResizeUpDown)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    if event.click_count == 2 {
+                        this.dial(&grab, default, window, cx);
+                    } else {
+                        this.turning = Some((grab.clone(), event.position, place));
                     }
-                    Control::Switch => {
-                        let id = setting.id.clone();
+                    cx.notify();
+                }),
+            )
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
+                let up = f32::from(event.delta.pixel_delta(px(20.)).y);
+                if up != 0. {
+                    this.dial(&nudge, value + step * up.signum() as f64, window, cx);
+                }
+                cx.stop_propagation();
+            }))
+            .child(self.painted(&setting.id, dial, size, cx));
+        let field = |text: f32| {
+            Input::new(state)
+                .appearance(false)
+                .p_0()
+                .font_family(look::READOUT)
+                .text_size(px(text))
+                .text_color(color)
+                .aria_label(setting.label.clone())
+        };
+        if setting.big {
+            return div()
+                .relative()
+                .size(px(size))
+                .flex_none()
+                .child(knob)
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(44.))
+                        .left(px(34.))
+                        .w(px(size - 68.))
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .child(div().w(px(58.)).child(field(29.).text_center().h(px(34.))))
+                        .child(
+                            look::tracked(&format!("{} {unit}", setting.label), 8.5, 0.9)
+                                .text_color(rgb(look::MUTED)),
+                        ),
+                );
+        }
+        let digits = plain(&value.into())
+            .len()
+            .max(state.read(cx).value().len())
+            .max(1);
+        div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .ml(px(-4.))
+            .child(knob)
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.))
+                    .child(look::label(&setting.label))
+                    .child(
                         div()
                             .flex()
                             .items_center()
-                            .justify_between()
-                            .h_8()
-                            .child(label)
                             .child(
-                                Switch::new(SharedString::from(id.clone()))
-                                    .accessibility_label(setting.label.clone())
-                                    .checked(self.values.get(&id) == Some(&Value::Bool(true)))
-                                    .on_change(cx.listener(move |this, on: &bool, _, cx| {
-                                        this.set(&id, (*on).into(), cx)
-                                    })),
+                                div()
+                                    .w(px(8.2 * digits as f32 + 5.))
+                                    .child(field(20.).h(px(25.))),
                             )
-                    }
-                })
-            });
-        let rows = rows.collect::<Vec<_>>();
+                            .child(look::readout(unit.clone(), 20.).text_color(rgb(look::MUTED))),
+                    ),
+            )
+    }
+
+    fn settings(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let this = cx.entity();
+        let names = self
+            .generators
+            .iter()
+            .map(|found| found.name.clone().into())
+            .collect::<Vec<SharedString>>();
+        let picker = (names.len() > 1).then(|| {
+            look::segmented(
+                "generator",
+                &names,
+                self.current,
+                13.,
+                move |index, window, cx| {
+                    this.update(cx, |this, cx| {
+                        if index != this.current {
+                            this.open(index, window, cx);
+                        }
+                    })
+                },
+            )
+        });
+        let shown = self
+            .generators
+            .get(self.current)
+            .into_iter()
+            .flat_map(|generator| generator.settings.iter().zip(&self.controls))
+            .filter(|(setting, _)| setting.is_shown(&self.values))
+            .collect::<Vec<_>>();
+        let (mut choices, mut knobs, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        for (setting, control) in shown {
+            match (control, &setting.kind) {
+                (Control::Choice, Kind::Choice { options, .. }) => {
+                    choices.push(self.choice(setting, options, cx))
+                }
+                (Control::Number(state), _) if setting.big => {
+                    knobs.push(self.number(setting, state, cx))
+                }
+                (Control::Number(state), _) => rest.push(self.number(setting, state, cx)),
+                _ => rest.push(self.switch(setting, cx)),
+            }
+        }
+        look::deck().flex_1().min_h_0().child(
+            div()
+                .id("settings")
+                .size_full()
+                .overflow_y_scroll()
+                .p(px(20.))
+                .flex()
+                .flex_col()
+                .gap(px(18.))
+                .children(picker)
+                .children(choices)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(18.))
+                        .children(knobs)
+                        .child(div().flex_1().flex().flex_col().gap(px(14.)).children(rest)),
+                ),
+        )
+    }
+
+    /// The button that does it, and what it's about to do.
+    fn action(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let generator = self.generators.get(self.current);
         let ready = self.link == Link::Up
             && self.model.is_some()
             && self.bad_number.is_none()
             && !self.making;
+        let told = self
+            .model
+            .as_ref()
+            .map(|model| model.told.clone())
+            .unwrap_or_default();
+        // "8 mm hole: M8 coarse, 1.25 mm pitch" reads as a heading, a small line above it and one below.
+        let about = told.iter().find_map(|line| line.split_once(": "));
+        let title = generator
+            .map(|found| found.title(&self.values))
+            .unwrap_or_default();
+        let (above, heading) = match about {
+            Some((above, rest)) => (
+                above.to_owned(),
+                rest.split(", ").next().unwrap_or(rest).to_owned(),
+            ),
+            None if self.edits() => (String::new(), String::new()),
+            None => {
+                let name = |word: &&str| word.len() > 1 && word.chars().all(char::is_alphabetic);
+                let words = title.split(' ').collect::<Vec<_>>();
+                let start = words
+                    .iter()
+                    .position(|word| name(&word))
+                    .unwrap_or(words.len());
+                (words[start..].join(" "), words[..start].join(" "))
+            }
+        };
+        let below = told
+            .iter()
+            .map(|line| match line.split_once(": ") {
+                Some((_, rest)) => rest
+                    .split_once(", ")
+                    .map_or(String::new(), |(_, rest)| rest.to_owned()),
+                None => line.clone(),
+            })
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>();
+        let (color, state) = match () {
+            _ if self.making => (look::AMBER, "Building"),
+            _ if ready && self.note.is_some() => (look::MINT, "Done"),
+            _ if ready => (look::AMBER, "Ready"),
+            _ => (look::DIM, "Waiting"),
+        };
         let message = match (&self.problem, &self.note) {
-            _ if let Some((_, hint)) = &self.bad_number => Some((hint.clone(), rgb(0xF0907A))),
+            _ if let Some((_, hint)) = &self.bad_number => Some((hint.clone(), look::CORAL)),
             (Some(problem), _) => {
                 let tested =
                     generator.map(|found| format!(" (Tested on Plasticity {}.)", found.made_for));
                 Some((
                     format!("{problem}{}", tested.unwrap_or_default()),
-                    rgb(0xF0907A),
+                    look::CORAL,
                 ))
             }
-            (None, Some(note)) => Some((note.clone(), rgb(0xA9C48A))),
+            (None, Some(note)) => Some((note.clone(), look::MINT)),
             _ if let Some(model) = &self.model
                 && !model.warned.is_empty() =>
             {
-                Some((model.warned.join("\n"), rgb(0xF2C45A)))
+                Some((model.warned.join("\n"), look::AMBER))
             }
             _ => None,
         };
-        div()
-            .w(px(272.))
+        let (over, down) = self.button;
+        let dial = Dial::Ring {
+            hot: ready || self.making,
+            over: over && ready,
+            down: down && ready,
+        };
+        let word = generator
+            .and_then(|found| found.button.clone())
+            .unwrap_or_else(|| "Make".into());
+        let button = div()
+            .id("make")
+            .relative()
             .flex_none()
-            .h_full()
-            .flex()
-            .flex_col()
-            .border_l_1()
-            .border_color(cx.theme().border)
-            .bg(cx.theme().background)
-            .child(
-                div()
-                    .id("settings")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .p_4()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .children(self.picker.as_ref().map(|picker| {
-                        div()
-                            .flex_none()
-                            .h_8()
-                            .child(Select::new(picker).id("generator"))
-                    }))
-                    .children(rows),
+            .size(px(136.))
+            .when(ready, |button| button.cursor_pointer())
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                this.button = (*over, false);
+                cx.notify();
+            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.button.1 = true;
+                    cx.notify();
+                }),
             )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.button.1 = false;
+                if ready {
+                    this.make(cx);
+                }
+                cx.notify();
+            }))
+            .child(self.painted("make", dial, 136., cx))
             .child(
                 div()
-                    .p_4()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        look::tracked(&word, 13.5, 2.)
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(rgb(if ready || self.making {
+                                look::AMBER
+                            } else {
+                                look::DIM
+                            })),
+                    ),
+            );
+        look::deck()
+            .flex_none()
+            .px(px(10.))
+            .py(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .child(button)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .py(px(10.))
+                    .pr(px(10.))
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
+                    .gap(px(4.))
+                    .children((!above.is_empty()).then(|| look::label(&above)))
                     .children(
-                        message.map(|(text, color)| div().text_sm().text_color(color).child(text)),
+                        (!heading.is_empty())
+                            .then(|| look::readout(heading, 30.).text_color(rgb(look::TEXT))),
                     )
-                    .child(
-                        Button::new("make")
-                            .primary()
-                            .w_full()
-                            .h(px(44.))
-                            .px_4()
-                            .text_sm()
-                            .font_weight(FontWeight::BOLD)
-                            .label(match generator {
-                                Some(generator) => generator.button.clone().unwrap_or_else(|| {
-                                    format!("Make {}", sentence(&generator.title(&self.values)))
-                                }),
-                                None => "Make".into(),
-                            })
-                            .loading(self.making)
-                            .disabled(!ready)
-                            .on_click(cx.listener(|this, _, _, cx| this.make(cx))),
+                    .child(look::light(state, color, ready || self.making))
+                    .children(
+                        match message {
+                            Some((text, color)) => vec![(text, color)],
+                            None => below.into_iter().map(|line| (line, look::MUTED)).collect(),
+                        }
+                        .into_iter()
+                        .map(|(text, color)| {
+                            div()
+                                .text_size(px(12.))
+                                .line_height(relative(1.35))
+                                .text_color(rgb(color))
+                                .child(text)
+                        }),
                     ),
             )
     }
@@ -726,63 +952,99 @@ impl Knurlr {
 
 impl Render for Knurlr {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (light, status) = match self.link {
-            Link::Looking => (rgb(0x9A9EA5), "Looking for Plasticity"),
-            Link::Up => (rgb(0x8FBF6A), "Connected"),
-            Link::Down => (rgb(0xE0705A), "Not connected"),
+        let (color, status) = match self.link {
+            Link::Looking => (look::DIM, "Looking for Plasticity"),
+            Link::Up => (look::MINT, "Connected"),
+            Link::Down => (look::CORAL, "Not connected"),
         };
         div()
             .size_full()
             .flex()
             .flex_col()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
+            .bg(linear_gradient(
+                180.,
+                linear_color_stop(rgb(look::BG_TOP), 0.),
+                linear_color_stop(rgb(look::BG_BOTTOM), 1.),
+            ))
+            .font_family(look::SANS)
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(14.))
+            .text_color(rgb(look::TEXT))
             // Clicking anything that doesn't want the keyboard lets go of the last field.
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 if !window.default_prevented() {
                     window.blur(cx);
                 }
             })
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    if this.drag.take().is_some() | this.turning.take().is_some() {
+                        cx.notify();
+                    }
+                } else if let Some((id, from, start)) = this.turning.clone() {
+                    let moved = event.position - from;
+                    let place = (start + f32::from(moved.x - moved.y) / 220.).clamp(0., 1.);
+                    let range = this.generators[this.current]
+                        .settings
+                        .iter()
+                        .find(|setting| setting.id == id);
+                    if let Some(Kind::Number { min, max, step, .. }) =
+                        range.map(|setting| &setting.kind)
+                    {
+                        let bend = if max - min > 100. * step { 2 } else { 1 };
+                        let to = min + (max - min) * (place as f64).powi(bend);
+                        this.dial(&id, to, window, cx);
+                    }
+                } else if let Some(last) = this.drag {
+                    let moved = event.position - last;
+                    this.camera.turn -= f32::from(moved.x) * 0.01;
+                    this.camera.tilt =
+                        (this.camera.tilt + f32::from(moved.y) * 0.01).clamp(-1.57, 1.57);
+                    this.drag = Some(event.position);
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.drag = None;
+                    this.turning = None;
+                    cx.notify();
+                }),
+            )
             .child(
-                TitleBar::new().child(
+                TitleBar::new().h(px(54.)).pl(px(24.)).child(
                     div()
                         .flex()
                         .flex_1()
                         .items_center()
                         .justify_between()
-                        .pr_2()
+                        .pr(px(14.))
                         .child(
                             div()
                                 .flex()
                                 .items_center()
-                                .gap_3()
+                                .gap(px(14.))
                                 .child(
-                                    div()
-                                        .text_sm()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child("Knurlr"),
+                                    look::tracked("Knurlr", 15., 3.).font_weight(FontWeight::BOLD),
                                 )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_1p5()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(div().size(px(7.)).rounded_full().bg(light))
-                                        .child(status),
-                                ),
+                                .child(look::light(status, color, self.link == Link::Up)),
                         )
                         .child(
-                            Toggle::new("pin")
-                                .ghost()
-                                .xsmall()
-                                .label("Stay on top")
-                                .when(self.pinned, |pin| pin.text_color(rgb(LAVENDER)))
-                                .checked(self.pinned)
-                                .on_click(cx.listener(|this, on: &bool, window, cx| {
-                                    this.pinned = *on;
-                                    stay_on_top(window, *on);
+                            div()
+                                .id("pin")
+                                .cursor_pointer()
+                                .px(px(8.))
+                                .py(px(6.))
+                                .rounded(px(7.))
+                                .hover(|pin| pin.bg(rgb(look::DECK_TOP)))
+                                .child(
+                                    look::label("Stay on top")
+                                        .when(self.pinned, |pin| pin.text_color(rgb(look::AMBER))),
+                                )
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.pinned = !this.pinned;
+                                    stay_on_top(window, this.pinned);
                                     cx.notify();
                                 })),
                         ),
@@ -793,22 +1055,23 @@ impl Render for Knurlr {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    .gap(px(18.))
+                    .px(px(24.))
+                    .pb(px(24.))
                     .child(self.view(cx))
-                    .child(self.settings(cx)),
+                    .child(
+                        div()
+                            .w(px(392.))
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .gap(px(16.))
+                            .child(self.settings(cx))
+                            .child(self.action(cx)),
+                    ),
             )
     }
-}
-
-/// "M3 x 10 Socket Head" becomes "M3 x 10 socket head", so only the start of a button is capitalized.
-fn sentence(title: &str) -> String {
-    let words = title.split(' ').map(|word| {
-        if word.chars().skip(1).any(|letter| letter.is_lowercase()) {
-            word.to_lowercase()
-        } else {
-            word.to_owned()
-        }
-    });
-    words.collect::<Vec<_>>().join(" ")
 }
 
 /// Keeps the window above Plasticity.

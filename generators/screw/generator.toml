@@ -12,6 +12,7 @@ default = "M3"
 
 [[setting]]
 id = "length"
+big = true
 label = "Length"
 type = "number"
 unit = "mm"

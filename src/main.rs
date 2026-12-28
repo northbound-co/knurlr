@@ -3,6 +3,7 @@
 
 mod app;
 mod generator;
+mod look;
 mod plasticity;
 mod view3d;
 
@@ -15,10 +16,11 @@ fn main() {
         .run(|cx| {
             gpui_kit::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
+            look::load_fonts(cx).expect("the built-in fonts should load");
             app::paint_theme(cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(860.), px(600.)), cx)),
-                window_min_size: Some(size(px(640.), px(440.))),
+                window_bounds: Some(WindowBounds::centered(None, size(px(1000.), px(670.)), cx)),
+                window_min_size: Some(size(px(760.), px(520.))),
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |window, cx| {

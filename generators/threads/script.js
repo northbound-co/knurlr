@@ -8,7 +8,7 @@ const round = value => Math.round(value * 100) / 100;
 
 // A hole drilled for M8 is about 6.8 mm wide, so holes match on the drill size and pegs on the full size.
 const drill = ([size, pitch], hole) => hole ? size - pitch : size;
-const custom = settings.thread === "Custom pitch", fine = settings.thread === "Fine";
+const custom = settings.thread === "Custom", fine = settings.thread === "Fine";
 
 // The standard thread that goes with this wall, and whether the wall is really the right width for it.
 function match(wall) {

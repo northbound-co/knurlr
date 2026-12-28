@@ -39,6 +39,9 @@ pub struct Setting {
     pub label: String,
     #[serde(flatten)]
     pub kind: Kind,
+    /// A number that deserves the big knob.
+    #[serde(default)]
+    pub big: bool,
     /// Only show it while other settings have these values.
     #[serde(default)]
     pub show_if: BTreeMap<String, Value>,
