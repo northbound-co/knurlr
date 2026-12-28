@@ -65,6 +65,8 @@ pub struct Knurlr {
     /// Why the generator can't do what you picked.
     refusal: Option<String>,
     note: Option<String>,
+    /// The last thing you made worked, and you haven't moved on yet.
+    done: bool,
     /// The document and selection the preview was made from, for generators that work on what's selected.
     seen: Option<String>,
     /// The last preview got turned away because you were busy in Plasticity.
@@ -109,6 +111,7 @@ impl Knurlr {
             hint: None,
             refusal: None,
             note: None,
+            done: false,
             seen: None,
             retry: false,
             bad_number: None,
@@ -151,6 +154,7 @@ impl Knurlr {
         self.seen = None;
         self.camera = Camera::default();
         self.note = None;
+        self.done = false;
         self.controls = generator
             .settings
             .iter()
@@ -228,6 +232,7 @@ impl Knurlr {
         }
         self.values.insert(id.to_owned(), value);
         self.note = None;
+        self.done = false;
         self.preview(cx);
     }
 
@@ -329,6 +334,7 @@ impl Knurlr {
         let script = generator.script(&self.values);
         self.making = true;
         self.note = None;
+        self.done = false;
         cx.notify();
         cx.spawn(async move |this, cx| {
             let made = {
@@ -343,11 +349,15 @@ impl Knurlr {
                 this.making = false;
                 match made {
                     Ok(()) => {
-                        this.note = Some(if edits {
-                            "Done. It's one undo in Plasticity.".into()
+                        this.done = true;
+                        if edits {
+                            // The old preview is history now. The part itself has the threads.
+                            this.model = None;
+                            this.hint = Some("Pick another round wall to keep going".into());
+                            this.note = Some("All set. Ctrl+Z in Plasticity takes it back.".into());
                         } else {
-                            format!("Made {name}. It's selected in Plasticity.")
-                        })
+                            this.note = Some(format!("Made {name}. It's selected in Plasticity."));
+                        }
                     }
                     Err(Problem::Offline) => this.link = Link::Down,
                     Err(
@@ -402,6 +412,13 @@ impl Knurlr {
                         this.retry = true;
                     }
                     let Ok(Some(now)) = moment else { return };
+                    if this.done && this.edits() {
+                        if now.faces == 0 {
+                            return;
+                        }
+                        this.done = false;
+                        this.note = None;
+                    }
                     let here = window.is_window_hovered();
                     let moved = this.edits() && this.seen.as_ref() != Some(&now.id);
                     if this.making || this.previewing || !(moved || this.retry) {
@@ -918,7 +935,7 @@ impl Knurlr {
             .collect::<Vec<_>>();
         let (color, state) = match () {
             _ if self.making => (look::AMBER, "Building"),
-            _ if ready && self.note.is_some() => (look::MINT, "Done"),
+            _ if self.done => (look::MINT, "Done"),
             _ if ready => (look::AMBER, "Ready"),
             _ if self.refusal.is_some() => (look::CORAL, "Can't do that"),
             _ => (look::DIM, "Waiting"),

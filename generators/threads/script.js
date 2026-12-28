@@ -102,7 +102,7 @@ function thread(body, wall) {
     if (standard) {
         tell(`${width}: ${found.name} ${found.kind}, ${round(pitch / mm)} mm pitch`);
     } else {
-        tell(`${width}: not a standard size, ${round(pitch / mm)} mm pitch`);
+        tell(`${width}: ${found?.slides ? `too wide for ${found.name}` : "not a standard size"}, ${round(pitch / mm)} mm pitch`);
         const wanted = found && `For ${found.name} ${found.kind}, make it ${Math.round(drill(found.sizes, wall.hole) * 10) / 10} mm wide.`;
         if (found?.slides) warn(`An ${found.name} bolt just slides through this hole. ${wanted}`);
         else warn(`Store-bought ${wall.hole ? "bolts" : "nuts"} won't fit this ${wall.hole ? "hole" : "wall"}. ${wanted || "It only fits a part made to match."}`);
