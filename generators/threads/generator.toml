@@ -4,6 +4,7 @@ made_for = "27.1.0-beta8"
 uses = ["fasteners.js", "walls.js"]
 # Works on what's selected in Plasticity instead of making a new part.
 edits = true
+works_on = "round wall"
 button = "Thread"
 
 [[setting]]

@@ -112,6 +112,8 @@ pub struct Moment {
     pub faces: u64,
     /// How many whole parts are selected.
     pub solids: u64,
+    /// The document's units, if they're ones a generator might offer.
+    pub units: Option<&'static str>,
 }
 
 /// `None` while you're in the middle of a command.
@@ -121,6 +123,12 @@ pub fn moment() -> Answer<Option<Moment>> {
         id: format!("{} {}", status["revision"], status["selection"]),
         faces: status["selection"]["faces"].as_u64().unwrap_or(0),
         solids: status["selection"]["solids"].as_u64().unwrap_or(0),
+        units: match status["units"]["length"].as_str() {
+            Some("inch") => Some("in"),
+            Some("millimeter") => Some("mm"),
+            Some("centimeter") => Some("cm"),
+            _ => None,
+        },
     }))
 }
 
@@ -457,7 +465,7 @@ mod tests {
         let generator = load_all()
             .unwrap()
             .into_iter()
-            .find(|found| found.edits)
+            .find(|found| found.name == "Threads")
             .unwrap();
         let mut wrong = Vec::new();
         for (name, part, radius, changes, expected) in cases {
@@ -497,6 +505,207 @@ mod tests {
                 );
                 if !said.contains(expected) {
                     wrong.push(format!("{name}: {said}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "These came out wrong: {wrong:#?}");
+    }
+
+    /// Slopes rims and discs, standing and tilted, then measures where the moved edge ended up. Needs Plasticity open.
+    #[test]
+    #[ignore]
+    fn slopes_land_where_you_say() {
+        use super::Problem;
+        use crate::generator::load_all;
+        use serde_json::json;
+        // A fountain rim: rounded outside edge, overhanging lip inside. `top` is how high its inner edge starts.
+        let frame = "const testRod = (r, h, at) => op.makeCylinders(r * mm, h * mm, { origins: testAxis.map(v => v * at * mm), xAxes: unit(cross([0, 1, 0], testAxis)), zAxes: testAxis }).results;\n\
+             const testHigh = f => dot(list(ev.facesNormals([f], list(ev.facesInteriorPoints([f]).uvs), [0]).positions), testAxis) / mm;\n\
+             const testFlat = b => list(find.faces(b).faces).filter(f => ev.geometryClasses([f]).classes[0] === enums.Class.Plane).sort((a, b) => testHigh(b) - testHigh(a))[0];\n\
+             const testRound = (b, r) => list(find.edges([testFlat(b)]).edges).filter(e => Math.abs(ev.radii([e]).radii[0] - r * mm) < 1e-7);\n\
+             const testRing = () => cut(cut(testRod(58, 9, 0), testRod(49, 12, -1)), testRod(52.6, 7.9, -1));\n\
+             const testRim = drop => { let b = testRing(); b = op.fillet(testRound(b, 58), 1.27 * mm).results; if (drop) b = op.chamfer(testRound(b, 49), drop * mm, { types: enums.ChamferType.TwoOffsets, secondaryDistances: 7.73 * mm }).results; return b; };\n\
+             const testCone = b => list(find.faces(b).faces).filter(f => ev.geometryClasses([f]).classes[0] === enums.Class.Cone)[0];\n";
+        let cases = [
+            (
+                "flat rim, inner down",
+                "testRim(0)",
+                "testFlat",
+                json!({"distance": 1.2}),
+                "1.2 mm lower",
+                Some((49.0, 7.8)),
+            ),
+            (
+                "flat rim, inner up",
+                "testRim(0)",
+                "testFlat",
+                json!({"distance": 2, "way": "Higher"}),
+                "2 mm higher",
+                Some((49.0, 11.0)),
+            ),
+            (
+                "sloped rim, steeper",
+                "testRim(0.5)",
+                "testCone",
+                json!({"distance": 1.4}),
+                "1.4 mm lower",
+                Some((49.0, 7.6)),
+            ),
+            (
+                "sloped rim, gentler",
+                "testRim(1.5)",
+                "testCone",
+                json!({"distance": 0.5}),
+                "0.5 mm lower",
+                Some((49.0, 8.5)),
+            ),
+            (
+                "sloped rim, back to level",
+                "testRim(1.5)",
+                "testCone",
+                json!({"distance": 0}),
+                "Level",
+                Some((49.0, 9.0)),
+            ),
+            (
+                "sloped rim, over the top",
+                "testRim(1)",
+                "testCone",
+                json!({"distance": 1, "way": "Higher"}),
+                "1 mm higher",
+                Some((49.0, 10.0)),
+            ),
+            (
+                "sloped rim, inches",
+                "testRim(0.5)",
+                "testCone",
+                json!({"distance": 0.05, "units": "in"}),
+                "0.05 in lower",
+                Some((49.0, 7.73)),
+            ),
+            (
+                "plain ring, outer down",
+                "testRing()",
+                "testFlat",
+                json!({"moves": "Outer", "distance": 3}),
+                "3 mm lower",
+                Some((58.0, 6.0)),
+            ),
+            (
+                "disc, outer down",
+                "testRod(20, 10, 0)",
+                "testFlat",
+                json!({"moves": "Outer", "distance": 4}),
+                "4 mm lower",
+                Some((20.0, 6.0)),
+            ),
+            (
+                "disc, outer up",
+                "testRod(20, 10, 0)",
+                "testFlat",
+                json!({"moves": "Outer", "distance": 4, "way": "Higher"}),
+                "4 mm higher",
+                Some((20.0, 14.0)),
+            ),
+            (
+                "disc, middle up",
+                "testRod(20, 10, 0)",
+                "testFlat",
+                json!({"distance": 4, "way": "Higher"}),
+                "Middle: 4 mm higher",
+                None,
+            ),
+            (
+                "disc, middle down",
+                "testRod(20, 10, 0)",
+                "testFlat",
+                json!({"distance": 4}),
+                "Middle: 4 mm lower",
+                None,
+            ),
+            (
+                "through the lip",
+                "testRim(0)",
+                "testFlat",
+                json!({"distance": 5}),
+                "The inner edge can go about 2.",
+                None,
+            ),
+            (
+                "no change",
+                "testRim(0.5)",
+                "testCone",
+                json!({"distance": 0.5}),
+                "already exactly like that",
+                None,
+            ),
+            (
+                "square top",
+                "op.extrude(op.makeSheetPolygons(20 * mm, 4, { origins: [0, 0, 0], xAxes: [1, 0, 0], zAxes: [0, 0, 1] }).results, [0, 0, 1], { distances: 10 * mm }).results",
+                "testFlat",
+                json!({}),
+                "only works on round faces",
+                None,
+            ),
+            (
+                "round wall",
+                "testRod(20, 10, 0)",
+                "(b => list(find.faces(b).faces).find(f => ev.geometryClasses([f]).classes[0] === enums.Class.Cylinder))",
+                json!({}),
+                "only works on flat faces",
+                None,
+            ),
+            (
+                "hole off center",
+                "cut(testRod(20, 10, 0), op.makeCylinders(2 * mm, 40 * mm, { origins: move(testAxis.map(v => v * -10 * mm), unit(cross(testAxis, [0, 1, 0])), 0.01), xAxes: unit(cross([0, 1, 0], testAxis)), zAxes: testAxis }).results)",
+                "testFlat",
+                json!({"moves": "Outer"}),
+                "something cut into it",
+                None,
+            ),
+        ];
+        let generator = load_all()
+            .unwrap()
+            .into_iter()
+            .find(|found| found.name == "Slope")
+            .unwrap();
+        let mut wrong = Vec::new();
+        for (pose, axis) in [
+            ("standing", "[0, 0, 1]"),
+            ("tilted", "unit([0.35, 0.2, 1])"),
+        ] {
+            for (name, part, pick, changes, expected, lands) in &cases {
+                let mut values = generator.defaults();
+                values.extend(changes.as_object().unwrap().clone());
+                let script = generator.script(&values).unwrap()
+                    .replace("selection.faces", "testFaces")
+                    .replacen("const settings =", &format!("const testAxis = {axis};\n{frame}const testPart = {part};\nconst testFaces = [{pick}(testPart)];\nconst settings ="), 1);
+                for sliced in [true, false] {
+                    let mut script = script.replace("if (previewing)", &format!("if ({sliced})"));
+                    if let (Some((radius, _)), false) = (lands, sliced) {
+                        script += &format!(
+                            "tell('edges at ' + list(find.edges(__bodies).edges).filter(e => ev.geometryClasses([e]).classes[0] === enums.Class.Circle && Math.abs(ev.radii([e]).radii[0] - {radius} * mm) < 1e-7).map(e => (dot(list(ev.axes([e]).origins), testAxis) / mm).toFixed(3)).join(' ') + ' faces ' + list(find.faces(__bodies).faces).length + '/' + __before);"
+                        );
+                        script = script.replacen("const settings =", "const __before = list(find.faces(testPart).faces).length;\nconst settings =", 1);
+                    }
+                    let started = std::time::Instant::now();
+                    let said = match patiently(&script) {
+                        Ok(model) if model.faults > 0 => format!("{} faults", model.faults),
+                        Ok(model) => [model.told, model.warned].concat().join(" | "),
+                        Err(Problem::Asked(why)) => why,
+                        Err(problem) => format!("{problem:?}"),
+                    };
+                    println!(
+                        "{pose} {name} (sliced {sliced}): {said}, {} ms",
+                        started.elapsed().as_millis()
+                    );
+                    let there = match lands {
+                        Some((_, height)) if !sliced => said.contains(&format!("{height:.3}")),
+                        _ => true,
+                    };
+                    if !said.contains(expected) || !there {
+                        wrong.push(format!("{pose} {name}: {said}"));
+                    }
                 }
             }
         }

@@ -69,6 +69,8 @@ pub struct Knurlr {
     done: bool,
     /// The document and selection the preview was made from, for generators that work on what's selected.
     seen: Option<String>,
+    /// The units your Plasticity document uses.
+    units: Option<&'static str>,
     /// The last preview got turned away because you were busy in Plasticity.
     retry: bool,
     /// A number that's half typed or out of range, and what to say about it.
@@ -113,6 +115,7 @@ impl Knurlr {
             note: None,
             done: false,
             seen: None,
+            units: None,
             retry: false,
             bad_number: None,
             model: None,
@@ -142,6 +145,7 @@ impl Knurlr {
         let generator = self.generators[index].clone();
         self.current = index;
         self.values = generator.defaults();
+        self.match_units();
         self.stamp = generator.stamp();
         self.watching.clear();
         self.bad_number = None;
@@ -224,6 +228,15 @@ impl Knurlr {
             })
             .collect();
         self.preview(cx);
+    }
+
+    /// Starts a generator on the units you're already working in.
+    fn match_units(&mut self) {
+        if let Some(units) = self.units
+            && self.generators[self.current].takes_units(units)
+        {
+            self.values.insert("units".into(), units.into());
+        }
     }
 
     fn set(&mut self, id: &str, value: Value, cx: &mut Context<Self>) {
@@ -331,6 +344,7 @@ impl Knurlr {
         let generator = &self.generators[self.current];
         let name = generator.title(&self.values);
         let edits = generator.edits;
+        let target = generator.works_on.clone();
         let script = generator.script(&self.values);
         self.making = true;
         self.note = None;
@@ -351,9 +365,9 @@ impl Knurlr {
                     Ok(()) => {
                         this.done = true;
                         if edits {
-                            // The old preview is history now. The part itself has the threads.
+                            // The old preview is history now. The part itself has the change.
                             this.model = None;
-                            this.hint = Some("Pick another round wall to keep going".into());
+                            this.hint = Some(format!("Pick another {target} to keep going"));
                             this.note = Some("All set. Ctrl+Z in Plasticity takes it back.".into());
                         } else {
                             this.note = Some(format!("Made {name}. It's selected in Plasticity."));
@@ -412,6 +426,11 @@ impl Knurlr {
                         this.retry = true;
                     }
                     let Ok(Some(now)) = moment else { return };
+                    if now.units.is_some() && now.units != this.units && !this.generators.is_empty() {
+                        this.units = now.units;
+                        this.match_units();
+                        cx.notify();
+                    }
                     if this.done && this.edits() {
                         if now.faces == 0 {
                             return;
@@ -430,15 +449,16 @@ impl Knurlr {
                         this.retry = false;
                         this.preview(cx);
                     } else if this.edits() {
+                        let target = &this.generators[this.current].works_on;
                         let hint = if now.faces > 0 {
-                            "Got it. Bring your mouse here to see the preview."
+                            "Got it. Bring your mouse here to see the preview.".to_owned()
                         } else if now.solids > 0 {
-                            "You've got the whole part selected. Click it again to pick just the round wall."
+                            format!("You've got the whole part selected. Click it again to pick just the {target}.")
                         } else {
-                            "Click a round wall in Plasticity"
+                            format!("Click a {target} in Plasticity")
                         };
-                        if this.hint.as_deref() != Some(hint) {
-                            this.hint = Some(hint.into());
+                        if this.hint.as_ref() != Some(&hint) {
+                            this.hint = Some(hint);
                             this.refusal = None;
                             this.problem = None;
                             this.model = None;
@@ -883,7 +903,7 @@ impl Knurlr {
                 .flex()
                 .flex_col()
                 .gap(px(18.))
-                .children(picker)
+                .children(picker.map(|picker| div().flex_none().child(picker)))
                 .children(choices)
                 .children(rows)
                 .child(div().flex().flex_col().gap(px(10.)).children(switches)),

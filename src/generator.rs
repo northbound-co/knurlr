@@ -22,6 +22,9 @@ pub struct Generator {
     /// It changes what's selected in Plasticity instead of making a new part.
     #[serde(default)]
     pub edits: bool,
+    /// What you have to click for that, like "round wall".
+    #[serde(default)]
+    pub works_on: String,
     /// What the button says, if "Make" and the title don't fit.
     pub button: Option<String>,
     /// Helper files from the `shared` folder.
@@ -99,6 +102,14 @@ impl Generator {
             .iter()
             .map(|setting| (setting.id.clone(), setting.default_value()))
             .collect()
+    }
+
+    /// Whether it has a "units" setting that can be set to this.
+    pub fn takes_units(&self, units: &str) -> bool {
+        self.settings.iter().any(|setting| {
+            setting.id == "units"
+                && matches!(&setting.kind, Kind::Choice { options, .. } if options.iter().any(|option| option == units))
+        })
     }
 
     pub fn title(&self, values: &Values) -> String {

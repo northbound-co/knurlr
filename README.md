@@ -5,6 +5,7 @@ One-click part generators for [Plasticity](https://www.plasticity.xyz/). Pick yo
 ![Knurlr showing an M3 socket head screw](https://raw.githubusercontent.com/northbound-co/knurlr/main/assets/screenshot.jpg)
 
 - **Screw** makes metric screws from M2 to M12.
+- **Slope** tilts a round face, like the top of a rim. One edge stays put, you say how far down or up the other one goes, and it tells you how to do the same thing by hand.
 - **Threads** cuts threads into your own model. Select a round wall in Plasticity: pegs get bolt threads, holes get tapped.
 
 ## Getting it (Windows)
@@ -35,7 +36,7 @@ generators/
 - **`generator.toml`** lists the settings. A setting's `type` is `choice`, `number` or `switch`. A number gets a slider, or a dropdown if you give it some `picks`. `show_if` hides it until another setting has a certain value.
 - **`script.js`** reads them from `settings` and returns the finished body. It runs in Plasticity's [scripting API](https://share.plasticity.xyz/scripting/api/), so everything is in meters.
 - `ask("Too short")` stops and says why, `wait("Click a wall")` stops until you've done something, and `tell("8 mm wall")` shows one next to the preview.
-- To work on what's selected in Plasticity instead of making a new part, set `edits = true` in `generator.toml`. `shared/walls.js` helps with round walls.
+- To work on what's selected in Plasticity instead of making a new part, set `edits = true` in `generator.toml`, and `works_on` to what you click, like "round wall". `shared/walls.js` helps with round walls.
 
 The preview updates when you save a script, so you can keep both open side by side.
 

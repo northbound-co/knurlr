@@ -1,0 +1,40 @@
+name = "Slope"
+title = "Slope"
+made_for = "27.1.0-beta8"
+uses = ["fasteners.js", "walls.js"]
+# Works on what's selected in Plasticity instead of making a new part.
+edits = true
+works_on = "round flat or sloped face"
+button = "Slope"
+
+[[setting]]
+id = "moves"
+label = "Move this edge"
+type = "choice"
+options = ["Inner", "Outer"]
+default = "Inner"
+
+[[setting]]
+id = "way"
+label = "So it sits"
+type = "choice"
+options = ["Lower", "Higher"]
+default = "Lower"
+
+[[setting]]
+id = "distance"
+picks = [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20]
+label = "How far"
+type = "number"
+min = 0
+max = 10000
+step = 0.01
+default = 1
+
+# Starts on whatever your Plasticity document uses.
+[[setting]]
+id = "units"
+label = "Units"
+type = "choice"
+options = ["mm", "cm", "in"]
+default = "mm"
