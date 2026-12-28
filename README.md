@@ -32,7 +32,7 @@ generators/
     script.js        the code that makes it
 ```
 
-- **`generator.toml`** lists the settings. A setting's `type` is `choice`, `number` or `switch`. `show_if` hides it until another setting has a certain value.
+- **`generator.toml`** lists the settings. A setting's `type` is `choice`, `number` or `switch`. A number gets a slider, or a dropdown if you give it some `picks`. `show_if` hides it until another setting has a certain value.
 - **`script.js`** reads them from `settings` and returns the finished body. It runs in Plasticity's [scripting API](https://share.plasticity.xyz/scripting/api/), so everything is in meters.
 - `ask("Too short")` stops with a message, and `tell("8 mm wall")` shows one next to the preview.
 - To work on what's selected in Plasticity instead of making a new part, set `edits = true` in `generator.toml`. `shared/walls.js` helps with round walls.

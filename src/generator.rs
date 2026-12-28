@@ -39,9 +39,9 @@ pub struct Setting {
     pub label: String,
     #[serde(flatten)]
     pub kind: Kind,
-    /// A number that deserves the big knob.
+    /// Common values for a number, offered in a dropdown. Without them it gets a slider.
     #[serde(default)]
-    pub big: bool,
+    pub picks: Vec<f64>,
     /// Only show it while other settings have these values.
     #[serde(default)]
     pub show_if: BTreeMap<String, Value>,

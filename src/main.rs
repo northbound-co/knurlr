@@ -19,7 +19,7 @@ fn main() {
             look::load_fonts(cx).expect("the built-in fonts should load");
             app::paint_theme(cx);
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(1000.), px(670.)), cx)),
+                window_bounds: Some(WindowBounds::centered(None, size(px(1000.), px(720.)), cx)),
                 window_min_size: Some(size(px(760.), px(520.))),
                 ..TitleBar::window_options()
             };

@@ -1,9 +1,9 @@
-//! The Northbound look for desktop apps: dark raised decks, recessed wells, glowing sunset arcs.
-//! Colors, type and shapes come from Loop Roll. Nothing in here knows about Knurlr.
+//! The Northbound look for desktop apps: dark raised decks, recessed wells, glowing sunset colors.
+//! Colors and type come from Loop Roll. Knobs stay in the audio plugins: here you type, pick and slide. Nothing in here knows about Knurlr.
 
 use gpui_kit::{prelude::*, *};
 use image::{Frame, RgbaImage};
-use std::{borrow::Cow, collections::HashMap, f32::consts::PI, sync::Arc};
+use std::{borrow::Cow, sync::Arc};
 
 pub const BG_TOP: u32 = 0x121314;
 pub const BG_BOTTOM: u32 = 0x0B0C0D;
@@ -11,12 +11,10 @@ pub const SCREEN: u32 = 0x060607;
 pub const DECK_TOP: u32 = 0x18191B;
 pub const DECK_BOTTOM: u32 = 0x121314;
 pub const CAP_HIGH: u32 = 0x36373B;
-pub const CAP_MIDDLE: u32 = 0x1E1F21;
 pub const CAP_LOW: u32 = 0x121314;
 pub const TRACK: u32 = 0x0B0C0D;
 pub const SEGMENT_TOP: u32 = 0x323337;
 pub const SEGMENT_BOTTOM: u32 = 0x26272A;
-pub const ARC_TRACK: u32 = 0x08090A;
 pub const TEXT: u32 = 0xE7E7EA;
 pub const MUTED: u32 = 0x9A9BA2;
 pub const DIM: u32 = 0x74757C;
@@ -174,46 +172,120 @@ pub fn light(text: &str, color: u32, on: bool) -> Div {
         .child(readout(text.to_owned(), 15.))
 }
 
-// Knobs and rings are painted dot by dot, because their gradients run around a circle.
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Dial {
-    /// A big sunset knob. 0 to 1.
-    Big(f32),
-    /// A small mint knob. 0 to 1.
-    Small(f32),
-    /// The main button.
-    Ring { hot: bool, over: bool, down: bool },
+/// A line with a dot on it. `place` runs from 0 to 1.
+pub fn slider(place: f32) -> Div {
+    let color = sunset(place);
+    let color = rgb(color
+        .iter()
+        .fold(0, |all, part| (all << 8) | (part * 255.0).round() as u32));
+    div()
+        .relative()
+        .h(px(36.))
+        .mx(px(9.))
+        .child(
+            div()
+                .absolute()
+                .top(px(15.))
+                .left(px(-9.))
+                .right(px(-9.))
+                .h(px(6.))
+                .rounded_full()
+                .bg(rgb(TRACK))
+                .shadow(vec![shadow(1., 3., 0.55, true)]),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(16.))
+                .left(px(-8.))
+                .w(relative(place))
+                .h(px(4.))
+                .rounded_full()
+                .bg(linear_gradient(
+                    90.,
+                    linear_color_stop(rgb(AMBER), 0.),
+                    linear_color_stop(color, 1.),
+                )),
+        )
+        .child(
+            div().absolute().top(px(9.)).left(relative(place)).child(
+                div()
+                    .ml(px(-9.))
+                    .size(px(18.))
+                    .rounded_full()
+                    .bg(Hsla::from(color).opacity(0.28))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().size(px(10.)).rounded_full().bg(color)),
+            ),
+        )
 }
 
-/// Painted dials, kept until they change.
-#[derive(Default)]
-pub struct Dials(HashMap<SharedString, (Dial, usize, Arc<RenderImage>)>);
+/// The recessed box a value sits in.
+pub fn well() -> Div {
+    div()
+        .flex()
+        .items_center()
+        .h(px(36.))
+        .rounded(px(9.))
+        .bg(rgb(TRACK))
+        .shadow(vec![shadow(1., 5., 0.55, true)])
+}
 
-impl Dials {
+/// A list that drops down over everything else.
+pub fn menu() -> Div {
+    div()
+        .p(px(5.))
+        .rounded(px(11.))
+        .bg(rgb(DECK_TOP))
+        .border_1()
+        .border_color(see_through(0xFFFFFF, 0.07))
+        .shadow(vec![shadow(10., 28., 0.7, false)])
+}
+
+// The main button is painted dot by dot, because its outline runs through four colors.
+
+/// Room around the main button for its glow.
+const GLOW: f32 = 16.0;
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Glowing {
+    pub hot: bool,
+    pub over: bool,
+    pub down: bool,
+}
+
+/// The painted main button, kept until it changes.
+#[derive(Default)]
+pub struct Painted(Option<(Glowing, (usize, usize), Arc<RenderImage>)>);
+
+impl Painted {
+    /// Draws the button behind whatever sits in `bounds`.
     pub fn paint(
         &mut self,
-        id: &SharedString,
-        dial: Dial,
+        state: Glowing,
         bounds: Bounds<Pixels>,
         window: &mut Window,
         cx: &mut App,
     ) {
+        let bounds = bounds.dilate(px(GLOW));
         let scale = window.scale_factor();
-        let size = (f32::from(bounds.size.width) * scale).round().max(1.) as usize;
+        let dots = |length: Pixels| (f32::from(length) * scale).round().max(1.) as usize;
+        let size = (dots(bounds.size.width), dots(bounds.size.height));
         let known = self
             .0
-            .get(id)
-            .filter(|(old, wide, _)| *old == dial && *wide == size);
+            .as_ref()
+            .filter(|(old, wide, _)| *old == state && *wide == size);
         let image = match known {
             Some((_, _, image)) => image.clone(),
             None => {
-                let pixels = draw_dial(dial, size, scale);
-                let Some(pixels) = RgbaImage::from_raw(size as u32, size as u32, pixels) else {
+                let pixels = draw_button(state, size, scale);
+                let Some(pixels) = RgbaImage::from_raw(size.0 as u32, size.1 as u32, pixels) else {
                     return;
                 };
                 let image = Arc::new(RenderImage::new(smallvec::smallvec![Frame::new(pixels)]));
-                if let Some((_, _, old)) = self.0.insert(id.clone(), (dial, size, image.clone())) {
+                if let Some((_, _, old)) = self.0.replace((state, size, image.clone())) {
                     cx.drop_image(old, Some(window));
                 }
                 image
@@ -236,152 +308,84 @@ fn blend(a: Rgb, b: Rgb, t: f32) -> Rgb {
     [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * t)
 }
 
-fn steps(stops: &[(f32, u32)], t: f32) -> Rgb {
-    for pair in stops.windows(2) {
-        let ((from, a), (to, b)) = (pair[0], pair[1]);
-        if t <= to {
-            return blend(split(a), split(b), (t - from) / (to - from));
-        }
-    }
-    split(stops[stops.len() - 1].1)
-}
-
-/// Amber, orange, pink, violet and back around.
-fn sunset_loop(t: f32) -> Rgb {
-    let stops = [
-        (0.0, AMBER),
-        (0.25, ORANGE),
-        (0.5, PINK),
-        (0.75, VIOLET),
-        (1.0, AMBER),
-    ];
-    steps(&stops, t.rem_euclid(1.0))
-}
-
-/// One dot of a picture, built up in layers.
-struct Dot {
-    color: Rgb,
-    alpha: f32,
-}
-
-impl Dot {
-    fn over(&mut self, color: Rgb, alpha: f32) {
-        let alpha = alpha.clamp(0.0, 1.0);
-        for (mine, new) in self.color.iter_mut().zip(color) {
-            *mine = *mine * (1.0 - alpha) + new * alpha;
-        }
-        self.alpha = self.alpha * (1.0 - alpha) + alpha;
-    }
-
-    /// A round, shaded knob cap in the middle, with its shadow.
-    fn cap(&mut self, x: f32, y: f32, r: f32, shadow: f32, solid: impl Fn(f32) -> f32) {
-        let away = x.hypot(y - shadow * 0.5) - r;
-        let dark = 1.0 - ((away + shadow) / (2.0 * shadow)).clamp(0.0, 1.0);
-        self.over([0.0; 3], 0.7 * dark * dark * (3.0 - 2.0 * dark));
-        let inside = solid(x.hypot(y) - r);
-        let far = (x + r * 0.25).hypot(y + r * 0.45) / (r * 0.85f32.hypot(1.45));
-        let body = steps(&[(0.0, CAP_HIGH), (0.55, CAP_MIDDLE), (1.0, CAP_LOW)], far);
-        self.over(body, inside);
-        self.over([0.0; 3], inside * 0.35 * (y / r).clamp(0.0, 1.0));
-        if x.atan2(-y).abs() < 2.2 {
-            self.over(
-                [1.0; 3],
-                0.09 * solid((x.hypot(y) - (r - 0.75)).abs() - 0.5),
-            );
-        }
-    }
-}
-
-/// How far a dot is from an arc with round ends. Angles run clockwise from the top.
-fn arc(x: f32, y: f32, r: f32, from: f32, to: f32) -> f32 {
-    let around = (x.atan2(-y) - from).rem_euclid(2.0 * PI);
-    if around <= to - from {
-        return (x.hypot(y) - r).abs();
-    }
-    let end = |a: f32| (x - r * a.sin()).hypot(y + r * a.cos());
-    end(from).min(end(to))
+/// Amber, orange, pink, violet. 0 to 1.
+fn sunset(t: f32) -> Rgb {
+    let stops = [AMBER, ORANGE, PINK, VIOLET];
+    let t = t.clamp(0.0, 1.0) * 3.0;
+    let i = (t as usize).min(2);
+    blend(split(stops[i]), split(stops[i + 1]), t - i as f32)
 }
 
 /// Blue, green, red, alpha.
-fn draw_dial(dial: Dial, size: usize, scale: f32) -> Vec<u8> {
-    let half = size as f32 / scale / 2.0;
+fn draw_button(state: Glowing, (wide, tall): (usize, usize), scale: f32) -> Vec<u8> {
+    const ROUND: f32 = 12.0;
+    let Glowing { hot, over, down } = state;
+    let (half_x, half_y) = (wide as f32 / scale / 2.0, tall as f32 / scale / 2.0);
+    let (box_x, box_y) = (half_x - GLOW, half_y - GLOW);
     let solid = |distance: f32| (0.5 - distance * scale).clamp(0.0, 1.0);
-    let (start, end) = (PI * 1.25, PI * 2.75);
-    let mut out = vec![0u8; size * size * 4];
+    let mut out = vec![0u8; wide * tall * 4];
     for (index, pixel) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        let x = ((index % size) as f32 + 0.5) / scale - half;
-        let y = ((index / size) as f32 + 0.5) / scale - half;
-        let mut dot = Dot {
-            color: [0.0; 3],
-            alpha: 0.0,
+        let x = ((index % wide) as f32 + 0.5) / scale - half_x;
+        let y = ((index / wide) as f32 + 0.5) / scale - half_y;
+        let (side, end) = (x.abs() - (box_x - ROUND), y.abs() - (box_y - ROUND));
+        let away = side.max(0.0).hypot(end.max(0.0)) + side.max(end).min(0.0) - ROUND;
+        let along = sunset((x / box_x + 1.0) / 2.0);
+
+        // Layers, from the back: glow or shadow, the face, its tint, the outline.
+        let (mut color, mut alpha) = ([0.0f32; 3], 0.0f32);
+        let mut lay = |top: Rgb, much: f32| {
+            for (mine, new) in color.iter_mut().zip(top) {
+                *mine = *mine * (1.0 - much) + new * much;
+            }
+            alpha = alpha * (1.0 - much) + much;
         };
-        match dial {
-            Dial::Big(value) | Dial::Small(value) => {
-                let big = matches!(dial, Dial::Big(_));
-                let pick = |a: f32, b: f32| if big { a } else { b };
-                let r = half - pick(8.0, 4.0);
-                let thick = pick(8.0, 4.0);
-                let middle = r - thick / 2.0;
-                let here = start + value.clamp(0.0, 1.0) * (end - start);
-                dot.over(
-                    split(ARC_TRACK),
-                    solid(arc(x, y, middle, start, end) - thick / 2.0),
-                );
-                if value > 0.002 {
-                    let away = arc(x, y, middle, start, here) - thick / 2.0;
-                    let glow = split(if big { ORANGE } else { MINT });
-                    for ring in 1..=3 {
-                        let wide = ring as f32 * pick(5.0, 3.0) / 2.0;
-                        dot.over(glow, pick(0.08, 0.06) * solid(away - wide));
-                    }
-                    let color = if big {
-                        let along = ((x + r) + (r - y)) / (4.0 * r);
-                        steps(&[(0.0, AMBER), (0.6, ORANGE), (1.0, PINK)], along)
-                    } else {
-                        split(MINT)
-                    };
-                    dot.over(color, solid(away));
-                }
-                let cap = r - pick(17.0, 8.0);
-                dot.cap(x, y, cap, pick(16.0, 8.0), solid);
-                let (to, spot) = (cap - pick(9.0, 6.0), pick(3.5, 2.2));
-                let far = (x - to * here.sin()).hypot(y + to * here.cos());
-                if big {
-                    dot.over(split(AMBER), 0.3 * solid(far - spot * 2.0));
-                    dot.over(split(AMBER), solid(far - spot));
+        if hot {
+            let reach = if over { 7.0 } else { 6.0 };
+            let fade = (1.0 - away.max(0.0) / GLOW).clamp(0.0, 1.0);
+            let glow = (-(away.max(0.0) / reach).powi(2)).exp() * fade;
+            lay(
+                along,
+                glow * if down {
+                    0.18
+                } else if over {
+                    0.42
                 } else {
-                    dot.over(split(TEXT), 0.75 * solid(far - spot));
-                }
-            }
-            Dial::Ring { hot, over, down } => {
-                let r = half - 14.0;
-                let far = x.hypot(y);
-                if hot {
-                    for ring in 1..=4 {
-                        let glow = if over { 0.075 } else { 0.05 };
-                        dot.over(split(ORANGE), glow * solid(far - r - ring as f32 * 3.5));
-                    }
-                }
-                let color = sunset_loop(x.atan2(-y) / (2.0 * PI) - 0.55);
-                let band = solid((far - (r - 2.5)).abs() - 2.5);
-                if hot {
-                    dot.over(color, band);
-                } else {
-                    let gray = color.iter().sum::<f32>() / 3.0;
-                    dot.over(blend([gray; 3], color, 0.35), 0.3 * band);
-                }
-                let (cap, shadow) = if down {
-                    (r - 7.0, 6.0)
-                } else {
-                    (r - 6.0, 12.0)
-                };
-                dot.cap(x, y, cap, shadow, solid);
-            }
+                    0.3
+                },
+            );
         }
-        if dot.alpha > 0.0 {
-            let byte =
-                |i: usize| (dot.color[i] / dot.alpha * 255.0).round().clamp(0.0, 255.0) as u8;
-            *pixel = [byte(2), byte(1), byte(0), (dot.alpha * 255.0).round() as u8];
+        let face = solid(away);
+        let height = (y / box_y + 1.0) / 2.0;
+        lay(
+            blend(
+                split(CAP_HIGH),
+                split(CAP_LOW),
+                if down { 0.55 + height * 0.45 } else { height },
+            ),
+            face,
+        );
+        if hot {
+            lay(
+                along,
+                face * if down {
+                    0.16
+                } else if over {
+                    0.34
+                } else {
+                    0.2
+                },
+            );
+        }
+        let line = solid((away + 1.0).abs() - 1.0);
+        if hot {
+            lay(along, line);
+        } else {
+            let gray = along.iter().sum::<f32>() / 3.0;
+            lay(blend([gray; 3], along, 0.35), 0.3 * line);
+        }
+        if alpha > 0.0 {
+            let byte = |i: usize| (color[i] / alpha * 255.0).round().clamp(0.0, 255.0) as u8;
+            *pixel = [byte(2), byte(1), byte(0), (alpha * 255.0).round() as u8];
         }
     }
     out

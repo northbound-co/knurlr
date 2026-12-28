@@ -2,18 +2,18 @@
 
 use crate::{
     generator::{self, Generator, Kind, Setting, Values, plain},
-    look::{self, Dial, Dials},
+    look::{self, Glowing, Painted},
     plasticity::{self, Problem},
     view3d::{Camera, Model, draw},
 };
 use gpui_kit::component::{
-    Theme, TitleBar,
+    Icon, IconName, Theme, TitleBar,
     input::{Input, InputEvent, InputState},
 };
 use gpui_kit::{prelude::*, *};
 use image::{Frame, RgbaImage};
 use serde_json::Value;
-use std::{sync::Arc, time::Duration, time::SystemTime};
+use std::{collections::HashMap, sync::Arc, time::Duration, time::SystemTime};
 
 /// Hands the Northbound colors to the ready-made parts, like text fields and window buttons.
 pub fn paint_theme(cx: &mut App) {
@@ -73,9 +73,13 @@ pub struct Knurlr {
     camera: Camera,
     picture: Option<Picture>,
     drag: Option<Point<Pixels>>,
-    /// The knob you're turning: its setting, where the mouse started, and where the knob started.
-    turning: Option<(String, Point<Pixels>, f32)>,
-    dials: Dials,
+    /// The setting whose slider you're holding.
+    sliding: Option<String>,
+    /// Where each slider is on screen.
+    tracks: HashMap<String, Bounds<Pixels>>,
+    /// The setting whose dropdown is open.
+    menu: Option<String>,
+    painted: Painted,
     /// Whether the mouse is over the main button, and whether it's pressed.
     button: (bool, bool),
     /// The settings changed since the last preview started.
@@ -109,8 +113,10 @@ impl Knurlr {
             camera: Camera::default(),
             picture: None,
             drag: None,
-            turning: None,
-            dials: Dials::default(),
+            sliding: None,
+            tracks: HashMap::new(),
+            menu: None,
+            painted: Painted::default(),
             button: (false, false),
             stale: false,
             previewing: false,
@@ -133,6 +139,8 @@ impl Knurlr {
         self.stamp = generator.stamp();
         self.watching.clear();
         self.bad_number = None;
+        self.menu = None;
+        self.sliding = None;
         self.problem = None;
         self.hint = None;
         self.model = None;
@@ -219,8 +227,8 @@ impl Knurlr {
         self.preview(cx);
     }
 
-    /// Sets a number from its knob instead of its text field.
-    fn dial(&mut self, id: &str, to: f64, window: &mut Window, cx: &mut Context<Self>) {
+    /// Sets a number from its slider or dropdown instead of its text field.
+    fn put(&mut self, id: &str, to: f64, window: &mut Window, cx: &mut Context<Self>) {
         let settings = &self.generators[self.current].settings;
         let Some(index) = settings.iter().position(|setting| setting.id == id) else {
             return;
@@ -528,25 +536,27 @@ impl Knurlr {
             }))
     }
 
-    /// Paints a knob or the main button, and keeps the picture around.
-    fn painted(
-        &self,
+    /// Moves a slider to wherever the mouse is.
+    fn slide(
+        &mut self,
         id: &str,
-        dial: Dial,
-        size: f32,
+        mouse: Point<Pixels>,
+        window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let this = cx.entity();
-        let id = SharedString::from(id.to_owned());
-        canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| {
-                this.update(cx, |this, cx| {
-                    this.dials.paint(&id, dial, bounds, window, cx)
-                });
-            },
-        )
-        .size(px(size))
+    ) {
+        let Some(track) = self.tracks.get(id) else {
+            return;
+        };
+        let place = ((mouse.x - track.left()) / track.size.width).clamp(0., 1.) as f64;
+        let settings = &self.generators[self.current].settings;
+        let kind = settings
+            .iter()
+            .find(|setting| setting.id == id)
+            .map(|setting| &setting.kind);
+        if let Some(Kind::Number { min, max, .. }) = kind {
+            let to = min + (max - min) * place;
+            self.put(id, to, window, cx);
+        }
     }
 
     fn choice(&self, setting: &Setting, options: &[String], cx: &mut Context<Self>) -> Div {
@@ -615,114 +625,170 @@ impl Knurlr {
             min,
             max,
             unit,
-            step,
             default,
+            ..
         } = &setting.kind
         else {
             return div();
         };
-        let (min, max, step, default) = (*min, *max, *step, *default);
         let value = self
             .values
             .get(&setting.id)
             .and_then(Value::as_f64)
-            .unwrap_or(default);
-        // Long ranges get more room at the small end, where you spend your time.
-        let bend = if max - min > 100. * step { 2.0 } else { 1.0 };
-        let place = (((value - min) / (max - min)).clamp(0., 1.) as f32).powf(1. / bend);
+            .unwrap_or(*default);
         let bad = self
             .bad_number
             .as_ref()
             .is_some_and(|(bad, _)| *bad == setting.id);
-        let color = rgb(if bad { look::CORAL } else { look::TEXT });
-        let size = if setting.big { 138. } else { 54. };
-        let dial = if setting.big {
-            Dial::Big(place)
-        } else {
-            Dial::Small(place)
-        };
-        let (grab, nudge) = (setting.id.clone(), setting.id.clone());
-        let knob = div()
-            .id(SharedString::from(format!("{}-knob", setting.id)))
+        let field = Input::new(state)
+            .appearance(false)
+            .p_0()
+            .h(px(26.))
+            .font_family(look::READOUT)
+            .text_size(px(20.))
+            .text_color(rgb(if bad { look::CORAL } else { look::TEXT }))
+            .aria_label(setting.label.clone());
+        let unit = look::readout(unit.clone(), 20.)
             .flex_none()
-            .size(px(size))
-            .cursor(CursorStyle::ResizeUpDown)
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                    if event.click_count == 2 {
-                        this.dial(&grab, default, window, cx);
-                    } else {
-                        this.turning = Some((grab.clone(), event.position, place));
-                    }
-                    cx.notify();
-                }),
-            )
-            .on_scroll(cx.listener(move |this, event: &ScrollEvent, window, cx| {
-                let up = f32::from(event.delta.pixel_delta(px(20.)).y);
-                if up != 0. {
-                    this.dial(&nudge, value + step * up.signum() as f64, window, cx);
-                }
-                cx.stop_propagation();
-            }))
-            .child(self.painted(&setting.id, dial, size, cx));
-        let field = |text: f32| {
-            Input::new(state)
-                .appearance(false)
-                .p_0()
-                .font_family(look::READOUT)
-                .text_size(px(text))
-                .text_color(color)
-                .aria_label(setting.label.clone())
-        };
-        if setting.big {
-            return div()
-                .relative()
-                .size(px(size))
-                .flex_none()
-                .child(knob)
+            .text_color(rgb(look::DIM));
+        let cell = div().flex_1().min_w_0().flex().flex_col().gap(px(7.));
+
+        if setting.picks.is_empty() {
+            let place = ((value - min) / (max - min)).clamp(0., 1.) as f32;
+            let typed = state.read(cx).value();
+            let width = typed
+                .chars()
+                .map(|letter| if letter == '.' { 4. } else { 8.2 });
+            let width = width.sum::<f32>().max(8.2) + 4.;
+            let (this, id, hold) = (cx.entity(), setting.id.clone(), setting.id.clone());
+            return cell
                 .child(
                     div()
-                        .absolute()
-                        .top(px(44.))
-                        .left(px(34.))
-                        .w(px(size - 68.))
                         .flex()
-                        .flex_col()
                         .items_center()
-                        .child(div().w(px(58.)).child(field(29.).text_center().h(px(34.))))
+                        .justify_between()
+                        .h(px(14.))
+                        .child(look::label(&setting.label))
                         .child(
-                            look::tracked(&format!("{} {unit}", setting.label), 8.5, 0.9)
-                                .text_color(rgb(look::MUTED)),
+                            div()
+                                .flex()
+                                .items_center()
+                                .child(div().w(px(width)).child(field))
+                                .child(unit),
+                        ),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{id}-slider")))
+                        .relative()
+                        .cursor_pointer()
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                this.sliding = Some(hold.clone());
+                                this.slide(&hold, event.position, window, cx);
+                            }),
+                        )
+                        .child(look::slider(place))
+                        .child(
+                            canvas(
+                                move |bounds, _, cx| {
+                                    this.update(cx, |this, _| this.tracks.insert(id, bounds));
+                                },
+                                |_, _, _, _| (),
+                            )
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px(9.))
+                            .right(px(9.)),
                         ),
                 );
         }
-        let digits = plain(&value.into())
-            .len()
-            .max(state.read(cx).value().len())
-            .max(1);
-        div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .ml(px(-4.))
-            .child(knob)
-            .child(
+
+        let open = self.menu.as_ref() == Some(&setting.id);
+        let toggle = setting.id.clone();
+        let picks = open.then(|| {
+            let id = setting.id.clone();
+            let rows = setting.picks.chunks(4).enumerate().map(|(row, picks)| {
                 div()
                     .flex()
-                    .flex_col()
-                    .gap(px(1.))
-                    .child(look::label(&setting.label))
-                    .child(
+                    .children(picks.iter().enumerate().map(|(column, pick)| {
+                        let (id, pick) = (id.clone(), *pick);
+                        let chosen = (pick - value).abs() < 1e-9;
                         div()
+                            .id(SharedString::from(format!("{id}-pick-{row}-{column}")))
+                            .w(px(42.))
+                            .h(px(30.))
                             .flex()
                             .items_center()
+                            .justify_center()
+                            .rounded(px(7.))
+                            .cursor_pointer()
+                            .text_color(rgb(if chosen { look::AMBER } else { look::MUTED }))
+                            .when(chosen, |cell| cell.bg(rgb(look::SEGMENT_BOTTOM)))
+                            .hover(|cell| {
+                                cell.bg(rgb(look::SEGMENT_TOP)).text_color(rgb(look::TEXT))
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.menu = None;
+                                this.put(&id, pick, window, cx);
+                                cx.notify();
+                            }))
+                            .child(look::readout(plain(&pick.into()), 18.))
+                    }))
+            });
+            deferred(
+                anchored().snap_to_window_with_margin(px(8.)).child(
+                    look::menu()
+                        .occlude()
+                        .mt(px(4.))
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            this.menu = None;
+                            cx.notify();
+                        }))
+                        .children(rows),
+                ),
+            )
+            .with_priority(1)
+        });
+        cell.flex_none()
+            .w(px(150.))
+            .child(look::label(&setting.label))
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        look::well()
+                            .pl(px(12.))
+                            .child(div().flex_1().min_w_0().child(field))
+                            .child(unit)
                             .child(
                                 div()
-                                    .w(px(8.2 * digits as f32 + 5.))
-                                    .child(field(20.).h(px(25.))),
-                            )
-                            .child(look::readout(unit.clone(), 20.).text_color(rgb(look::MUTED))),
+                                    .id(SharedString::from(format!("{}-open", setting.id)))
+                                    .ml(px(4.))
+                                    .w(px(34.))
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .text_color(rgb(if open { look::AMBER } else { look::MUTED }))
+                                    .hover(|arrow| arrow.text_color(rgb(look::TEXT)))
+                                    // On the press, not the click: by then the open list has already closed itself.
+                                    .on_mouse_down(
+                                        MouseButton::Left,
+                                        cx.listener(move |this, _, window, cx| {
+                                            window.prevent_default();
+                                            this.menu = (!open).then(|| toggle.clone());
+                                            cx.notify();
+                                        }),
+                                    )
+                                    .child(Icon::new(IconName::ChevronDown).size(px(15.))),
+                            ),
+                    )
+                    .children(
+                        picks.map(|picks| div().absolute().top(px(36.)).left_0().child(picks)),
                     ),
             )
     }
@@ -756,18 +822,21 @@ impl Knurlr {
             .flat_map(|generator| generator.settings.iter().zip(&self.controls))
             .filter(|(setting, _)| setting.is_shown(&self.values))
             .collect::<Vec<_>>();
-        let (mut choices, mut knobs, mut rest) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut choices, mut numbers, mut switches) = (Vec::new(), Vec::new(), Vec::new());
         for (setting, control) in shown {
             match (control, &setting.kind) {
                 (Control::Choice, Kind::Choice { options, .. }) => {
                     choices.push(self.choice(setting, options, cx))
                 }
-                (Control::Number(state), _) if setting.big => {
-                    knobs.push(self.number(setting, state, cx))
-                }
-                (Control::Number(state), _) => rest.push(self.number(setting, state, cx)),
-                _ => rest.push(self.switch(setting, cx)),
+                (Control::Number(state), _) => numbers.push(self.number(setting, state, cx)),
+                _ => switches.push(self.switch(setting, cx)),
             }
+        }
+        // Numbers sit two to a row.
+        let mut rows = Vec::new();
+        let mut numbers = numbers.into_iter().peekable();
+        while numbers.peek().is_some() {
+            rows.push(div().flex().gap(px(20.)).children(numbers.by_ref().take(2)));
         }
         look::deck().flex_1().min_h_0().child(
             div()
@@ -780,14 +849,8 @@ impl Knurlr {
                 .gap(px(18.))
                 .children(picker)
                 .children(choices)
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(18.))
-                        .children(knobs)
-                        .child(div().flex_1().flex().flex_col().gap(px(14.)).children(rest)),
-                ),
+                .children(rows)
+                .child(div().flex().flex_col().gap(px(10.)).children(switches)),
         )
     }
 
@@ -859,7 +922,7 @@ impl Knurlr {
             _ => None,
         };
         let (over, down) = self.button;
-        let dial = Dial::Ring {
+        let glowing = Glowing {
             hot: ready || self.making,
             over: over && ready,
             down: down && ready,
@@ -867,11 +930,12 @@ impl Knurlr {
         let word = generator
             .and_then(|found| found.button.clone())
             .unwrap_or_else(|| "Make".into());
+        let this = cx.entity();
         let button = div()
             .id("make")
             .relative()
-            .flex_none()
-            .size(px(136.))
+            .w_full()
+            .h(px(50.))
             .when(ready, |button| button.cursor_pointer())
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 this.button = (*over, false);
@@ -891,7 +955,18 @@ impl Knurlr {
                 }
                 cx.notify();
             }))
-            .child(self.painted("make", dial, 136., cx))
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        this.update(cx, |this, cx| {
+                            this.painted.paint(glowing, bounds, window, cx)
+                        });
+                    },
+                )
+                .absolute()
+                .inset_0(),
+            )
             .child(
                 div()
                     .absolute()
@@ -900,53 +975,51 @@ impl Knurlr {
                     .items_center()
                     .justify_center()
                     .child(
-                        look::tracked(&word, 13.5, 2.)
+                        look::tracked(&word, 14., 2.4)
                             .font_weight(FontWeight::BOLD)
                             .text_color(rgb(if ready || self.making {
-                                look::AMBER
+                                look::TEXT
                             } else {
                                 look::DIM
                             })),
                     ),
             );
+        let lines = match message {
+            Some((text, color)) => vec![(text, color)],
+            None => below.into_iter().map(|line| (line, look::MUTED)).collect(),
+        };
         look::deck()
             .flex_none()
-            .px(px(10.))
-            .py(px(8.))
+            .p(px(20.))
             .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(button)
+            .flex_col()
+            .gap(px(16.))
             .child(
                 div()
-                    .flex_1()
-                    .min_w_0()
-                    .py(px(10.))
-                    .pr(px(10.))
                     .flex()
                     .flex_col()
-                    .gap(px(4.))
-                    .children((!above.is_empty()).then(|| look::label(&above)))
+                    .gap(px(3.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(look::label(&above))
+                            .child(look::light(state, color, ready || self.making)),
+                    )
                     .children(
                         (!heading.is_empty())
-                            .then(|| look::readout(heading, 30.).text_color(rgb(look::TEXT))),
+                            .then(|| look::readout(heading, 32.).text_color(rgb(look::TEXT))),
                     )
-                    .child(look::light(state, color, ready || self.making))
-                    .children(
-                        match message {
-                            Some((text, color)) => vec![(text, color)],
-                            None => below.into_iter().map(|line| (line, look::MUTED)).collect(),
-                        }
-                        .into_iter()
-                        .map(|(text, color)| {
-                            div()
-                                .text_size(px(12.))
-                                .line_height(relative(1.35))
-                                .text_color(rgb(color))
-                                .child(text)
-                        }),
-                    ),
+                    .children(lines.into_iter().map(|(text, color)| {
+                        div()
+                            .text_size(px(12.5))
+                            .line_height(relative(1.4))
+                            .text_color(rgb(color))
+                            .child(text)
+                    })),
             )
+            .child(button)
     }
 }
 
@@ -978,23 +1051,11 @@ impl Render for Knurlr {
             })
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
                 if event.pressed_button != Some(MouseButton::Left) {
-                    if this.drag.take().is_some() | this.turning.take().is_some() {
+                    if this.drag.take().is_some() | this.sliding.take().is_some() {
                         cx.notify();
                     }
-                } else if let Some((id, from, start)) = this.turning.clone() {
-                    let moved = event.position - from;
-                    let place = (start + f32::from(moved.x - moved.y) / 220.).clamp(0., 1.);
-                    let range = this.generators[this.current]
-                        .settings
-                        .iter()
-                        .find(|setting| setting.id == id);
-                    if let Some(Kind::Number { min, max, step, .. }) =
-                        range.map(|setting| &setting.kind)
-                    {
-                        let bend = if max - min > 100. * step { 2 } else { 1 };
-                        let to = min + (max - min) * (place as f64).powi(bend);
-                        this.dial(&id, to, window, cx);
-                    }
+                } else if let Some(id) = this.sliding.clone() {
+                    this.slide(&id, event.position, window, cx);
                 } else if let Some(last) = this.drag {
                     let moved = event.position - last;
                     this.camera.turn -= f32::from(moved.x) * 0.01;
@@ -1008,7 +1069,7 @@ impl Render for Knurlr {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.drag = None;
-                    this.turning = None;
+                    this.sliding = None;
                     cx.notify();
                 }),
             )

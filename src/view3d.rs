@@ -125,7 +125,7 @@ fn steel(normal: V3) -> [f32; 3] {
     let strip = smooth(0.80, 0.97, dot(bounce, normalize([0.93, 0.18, 0.05]))) * 0.55;
     let soft = 0.17 * dot(normal, normalize([-0.35, 0.65, 0.68])).max(0.0);
     // The strip light is a sunset: orange from the right, a little pink from the left.
-    let blush = smooth(0.6, 1.0, dot(bounce, normalize([-0.97, -0.25, -0.1]))) * 0.16;
+    let blush = smooth(0.6, 1.0, dot(bounce, normalize([-0.97, -0.25, -0.1]))) * 0.09;
     let light = room + key + soft;
     let shade = |tint: f32, warm: f32, pink: f32| {
         let x = (light * tint + strip * warm + blush * pink) * 1.15;
