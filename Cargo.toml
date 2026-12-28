@@ -4,7 +4,7 @@ version = "0.2.1"
 edition = "2024"
 description = "One-click part generators for Plasticity"
 license = "MIT"
-repository = "https://github.com/nrthbound/knurlr"
+repository = "https://github.com/northbound-co/knurlr"
 
 [dependencies]
 anyhow = "1"
