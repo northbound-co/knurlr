@@ -17,7 +17,9 @@ pub enum Problem {
     Offline,
     /// Plasticity answered, and it wasn't happy. Also what a generator says with `throw`.
     Said(String),
-    /// A generator needs something from you first, or can't do what you picked. Scripts say it with `ask`.
+    /// A generator needs something from you first, like a selection. Scripts say it with `wait`.
+    Waiting(String),
+    /// A generator can't do what you picked. Scripts say it with `ask`.
     Asked(String),
     /// Plasticity is in the middle of something, or you started something while it was working.
     Busy,
@@ -73,10 +75,16 @@ fn call(tool: &str, arguments: Value) -> Answer<Value> {
         {
             Err(Problem::Busy)
         }
-        Some(message) => Err(match tidy(message).strip_prefix("Knurlr: ") {
-            Some(ours) => Problem::Asked(ours.to_owned()),
-            None => Problem::Said(tidy(message)),
-        }),
+        Some(message) => {
+            let message = tidy(message);
+            Err(if let Some(ours) = message.strip_prefix("Knurlr: ") {
+                Problem::Asked(ours.to_owned())
+            } else if let Some(ours) = message.strip_prefix("Knurlr waits: ") {
+                Problem::Waiting(ours.to_owned())
+            } else {
+                Problem::Said(message)
+            })
+        }
         None => Ok(answer),
     }
 }

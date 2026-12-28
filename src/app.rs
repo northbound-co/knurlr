@@ -62,6 +62,8 @@ pub struct Knurlr {
     problem: Option<String>,
     /// What the generator needs from you before it can show anything.
     hint: Option<String>,
+    /// Why the generator can't do what you picked.
+    refusal: Option<String>,
     note: Option<String>,
     /// The document and selection the preview was made from, for generators that work on what's selected.
     seen: Option<String>,
@@ -105,6 +107,7 @@ impl Knurlr {
             link: Link::Looking,
             problem,
             hint: None,
+            refusal: None,
             note: None,
             seen: None,
             retry: false,
@@ -143,6 +146,7 @@ impl Knurlr {
         self.sliding = None;
         self.problem = None;
         self.hint = None;
+        self.refusal = None;
         self.model = None;
         self.seen = None;
         self.camera = Camera::default();
@@ -276,6 +280,7 @@ impl Knurlr {
                         Ok(model) => {
                             this.link = Link::Up;
                             this.hint = None;
+                            this.refusal = None;
                             this.problem = (model.faults > 0)
                                 .then(|| "Plasticity found a problem with this shape. Check it before you use it.".into());
                             this.model = Some(Arc::new(model));
@@ -285,12 +290,21 @@ impl Knurlr {
                             this.link = Link::Up;
                             this.problem = Some(message);
                             this.hint = None;
+                            this.refusal = None;
                             this.model = None;
                         }
                         Err(Problem::Asked(message)) => {
                             this.link = Link::Up;
                             this.problem = None;
+                            this.hint = None;
+                            this.refusal = Some(message);
+                            this.model = None;
+                        }
+                        Err(Problem::Waiting(message)) => {
+                            this.link = Link::Up;
+                            this.problem = None;
                             this.hint = Some(message);
+                            this.refusal = None;
                             this.model = None;
                         }
                         // The next look in `keep_watch` tries again.
@@ -336,9 +350,11 @@ impl Knurlr {
                         })
                     }
                     Err(Problem::Offline) => this.link = Link::Down,
-                    Err(Problem::Said(message) | Problem::Asked(message)) => {
-                        this.problem = Some(message)
-                    }
+                    Err(
+                        Problem::Said(message)
+                        | Problem::Asked(message)
+                        | Problem::Waiting(message),
+                    ) => this.problem = Some(message),
                     Err(Problem::Busy) => {
                         this.note = Some(
                             "Plasticity's in the middle of something. Try again when it's done."
@@ -406,6 +422,7 @@ impl Knurlr {
                         };
                         if this.hint.as_deref() != Some(hint) {
                             this.hint = Some(hint.into());
+                            this.refusal = None;
                             this.problem = None;
                             this.model = None;
                             cx.notify();
@@ -459,7 +476,9 @@ impl Knurlr {
             let [x, y, z] = model.size.map(|meters| (meters * 10_000.0).round() / 10.0);
             format!("{x} × {y} × {z} mm")
         });
-        let hint = self.hint.clone().filter(|_| self.link == Link::Up);
+        let refusal = self.refusal.clone().map(|why| (why, look::CORAL));
+        let hint = self.hint.clone().map(|hint| (hint, look::TEXT));
+        let hint = refusal.or(hint).filter(|_| self.link == Link::Up);
         look::screen()
             .id("view")
             .relative()
@@ -505,14 +524,14 @@ impl Knurlr {
                     .bottom(px(13.))
                     .child(look::readout(size, 16.).text_color(rgb(look::MUTED)))
             }))
-            .children(hint.map(|hint| {
+            .children(hint.map(|(hint, color)| {
                 div()
                     .absolute()
                     .inset_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(div().max_w(px(320.)).text_center().text_color(rgb(look::TEXT)).child(hint))
+                    .child(div().max_w(px(320.)).text_center().text_color(rgb(color)).child(hint))
             }))
             .children((self.link == Link::Down).then(|| {
                 div()
@@ -901,10 +920,12 @@ impl Knurlr {
             _ if self.making => (look::AMBER, "Building"),
             _ if ready && self.note.is_some() => (look::MINT, "Done"),
             _ if ready => (look::AMBER, "Ready"),
+            _ if self.refusal.is_some() => (look::CORAL, "Can't do that"),
             _ => (look::DIM, "Waiting"),
         };
         let message = match (&self.problem, &self.note) {
             _ if let Some((_, hint)) = &self.bad_number => Some((hint.clone(), look::CORAL)),
+            _ if let Some(why) = &self.refusal => Some((why.clone(), look::CORAL)),
             (Some(problem), _) => {
                 let tested =
                     generator.map(|found| format!(" (Tested on Plasticity {}.)", found.made_for));

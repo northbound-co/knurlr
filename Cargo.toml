@@ -1,6 +1,6 @@
 [package]
 name = "knurlr"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "One-click part generators for Plasticity"
 license = "MIT"
