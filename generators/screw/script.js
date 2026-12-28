@@ -19,10 +19,12 @@ const HEADS = {
         "M3": [5.7, 1.65, 2, 1.04], "M4": [7.6, 2.2, 2.5, 1.3], "M5": [9.5, 2.75, 3, 1.56], "M6": [10.5, 3.3, 4, 2.08],
         "M8": [14, 4.4, 5, 2.6], "M10": [17.5, 5.5, 6, 3.12], "M12": [21, 6.6, 8, 4.16],
     },
-    // width, height, hex key, socket depth (ISO 10642)
+    // width, height, hex key, socket depth (ISO 10642). The width is the biggest a real head may be. The cone is 90
+    // degrees and would come to a sharp edge a bit wider than that, so cut the countersink to the sharp width.
     "Flat Head": {
-        "M3": [6, 1.86, 2, 1.1], "M4": [8, 2.48, 2.5, 1.5], "M5": [10, 3.1, 3, 1.9], "M6": [12, 3.72, 4, 2.2],
-        "M8": [16, 4.96, 5, 3], "M10": [20, 6.2, 6, 3.6], "M12": [24, 7.44, 8, 4.3],
+        "M2": [4.09, 1.35, 1.3, 0.75], "M2.5": [5.08, 1.69, 1.5, 1], "M3": [5.81, 1.86, 2, 1.1], "M4": [7.96, 2.48, 2.5, 1.5],
+        "M5": [10.07, 3.1, 3, 1.9], "M6": [12.16, 3.72, 4, 2.2], "M8": [16.43, 4.96, 5, 3], "M10": [20.69, 6.2, 6, 3.6],
+        "M12": [24.81, 7.44, 8, 4.3],
     },
     // wrench size, height (ISO 4017)
     "Hex Head": {
