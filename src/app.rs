@@ -9,6 +9,7 @@ use crate::{
 use gpui_kit::component::{
     Icon, IconName, Theme, TitleBar,
     input::{Input, InputEvent, InputState},
+    tooltip::Tooltip,
 };
 use gpui_kit::{prelude::*, *};
 use image::{Frame, RgbaImage};
@@ -88,6 +89,8 @@ pub struct Knurlr {
     tracks: HashMap<String, Bounds<Pixels>>,
     /// The setting whose dropdown is open.
     menu: Option<String>,
+    /// Settings that don't matter for what's selected.
+    idle: Vec<String>,
     painted: Painted,
     /// Whether the mouse is over the main button, and whether it's pressed.
     button: (bool, bool),
@@ -129,6 +132,7 @@ impl Knurlr {
             sliding: None,
             tracks: HashMap::new(),
             menu: None,
+            idle: Vec::new(),
             painted: Painted::default(),
             button: (false, false),
             stale: false,
@@ -160,6 +164,7 @@ impl Knurlr {
         self.refusal = None;
         self.model = None;
         self.seen = None;
+        self.idle.clear();
         self.camera = Camera::default();
         self.note = None;
         self.done = false;
@@ -348,6 +353,7 @@ impl Knurlr {
                             this.refusal = None;
                             this.problem = (model.faults > 0)
                                 .then(|| "Plasticity found a problem with this shape. Check it before you use it.".into());
+                            this.idle = model.idle.clone();
                             this.model = Some(Arc::new(model));
                         }
                         Err(Problem::Offline) => this.link = Link::Down,
@@ -971,7 +977,9 @@ impl Knurlr {
             .get(self.current)
             .into_iter()
             .flat_map(|generator| generator.settings.iter().zip(&self.controls))
-            .filter(|(setting, _)| setting.is_shown(&self.values))
+            .filter(|(setting, _)| {
+                setting.is_shown(&self.values) && !self.idle.contains(&setting.id)
+            })
             .collect::<Vec<_>>();
         let (mut choices, mut numbers, mut switches) = (Vec::new(), Vec::new(), Vec::new());
         for (setting, control) in shown {
@@ -1074,6 +1082,41 @@ impl Knurlr {
             }
             _ => None,
         };
+        // Tucked behind an "i", so nobody takes it for steps to follow before pressing the button.
+        let lesson = self
+            .model
+            .as_ref()
+            .filter(|model| self.refusal.is_none() && !model.taught.is_empty())
+            .map(|model| {
+                let steps = SharedString::from(model.taught.join(" "));
+                div()
+                    .id("lesson")
+                    .p(px(2.))
+                    .text_color(rgb(look::MUTED))
+                    .hover(|icon| icon.text_color(rgb(look::TEXT)))
+                    .child(Icon::new(IconName::Info).size(px(14.)))
+                    .tooltip(move |window, cx| {
+                        let steps = steps.clone();
+                        Tooltip::element(move |_, _| {
+                            div()
+                                .w(px(290.))
+                                .p(px(6.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.))
+                                .font_family(look::SANS)
+                                .child(look::label("Doing it without Knurlr"))
+                                .child(
+                                    div()
+                                        .text_size(px(12.5))
+                                        .line_height(relative(1.45))
+                                        .text_color(rgb(look::TEXT))
+                                        .child(steps.clone()),
+                                )
+                        })
+                        .build(window, cx)
+                    })
+            });
         let (over, down) = self.button;
         let glowing = Glowing {
             hot: ready || self.making,
@@ -1157,7 +1200,14 @@ impl Knurlr {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(look::label(&above))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .child(look::label(&above))
+                                    .children(lesson),
+                            )
                             .child(look::light(state, color, ready || self.making)),
                     )
                     .children(

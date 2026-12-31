@@ -32,6 +32,10 @@ pub struct Model {
     pub told: Vec<String>,
     /// What you should know before you make it, like "An M8 bolt just slides through this hole".
     pub warned: Vec<String>,
+    /// How to do the same thing in Plasticity, for anyone who'd rather.
+    pub taught: Vec<String>,
+    /// Settings that do nothing for what you clicked, so there's no point showing them.
+    pub idle: Vec<String>,
 }
 
 impl Model {

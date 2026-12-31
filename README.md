@@ -35,7 +35,7 @@ generators/
 
 - **`generator.toml`** lists the settings. A setting's `type` is `choice`, `number` or `switch`. A number gets a slider, or a dropdown if you give it some `picks`. `show_if` hides it until another setting has a certain value.
 - **`script.js`** reads them from `settings` and returns the finished body. It runs in Plasticity's [scripting API](https://share.plasticity.xyz/scripting/api/), so everything is in meters.
-- `ask("Too short")` stops and says why, `wait("Click a wall")` stops until you've done something, and `tell("8mm wall")` shows one next to the preview.
+- `ask("Too short")` stops and says why, `wait("Click a wall")` stops until you've done something, and `tell("8mm wall")` shows one next to the preview. `teach("Pick the edge and press B")` says how to do it without Knurlr, behind a little "i". `idle("length")` hides a setting that does nothing for what's selected.
 - To work on what's selected in Plasticity instead of making a new part, set `edits = true` in `generator.toml`, and `works_on` to what you click, like "round wall". `shared/walls.js` helps with round walls.
 
 A number can start somewhere else and offer other picks for each unit: give the generator a `units` choice and the number an `in_units` table, like `slope` does.

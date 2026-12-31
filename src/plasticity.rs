@@ -148,6 +148,8 @@ return {
     faults: ev.faults(__bodies).states.length,
     told: __told,
     warned: __warned,
+    taught: __taught,
+    idle: __idle,
     parts: __bodies.map(body => {
         const { faces } = render.facetFaces(body);
         const edges = render.facetEdges(body);
@@ -181,6 +183,8 @@ return {
     };
     model.told = lines("told");
     model.warned = lines("warned");
+    model.taught = lines("taught");
+    model.idle = lines("idle");
     for part in value["parts"].as_array().into_iter().flatten() {
         let floats = |key: &str| -> anyhow::Result<Vec<f32>> {
             Ok(words(&part[key])?.into_iter().map(f32::from_bits).collect())
@@ -587,7 +591,7 @@ mod tests {
                 "plain ring, outer down",
                 "testRing()",
                 "testFlat",
-                json!({"moves": "Outer", "distance": 3}),
+                json!({"moves": "Outer edge", "distance": 3}),
                 "3mm lower",
                 Some((58.0, 6.0)),
             ),
@@ -595,7 +599,7 @@ mod tests {
                 "disc, outer down",
                 "testRod(20, 10, 0)",
                 "testFlat",
-                json!({"moves": "Outer", "distance": 4}),
+                json!({"moves": "Outer edge", "distance": 4}),
                 "4mm lower",
                 Some((20.0, 6.0)),
             ),
@@ -603,24 +607,24 @@ mod tests {
                 "disc, outer up",
                 "testRod(20, 10, 0)",
                 "testFlat",
-                json!({"moves": "Outer", "distance": 4, "way": "Higher or out"}),
+                json!({"moves": "Outer edge", "distance": 4, "way": "Higher or out"}),
                 "4mm higher",
                 Some((20.0, 14.0)),
             ),
             (
-                "disc, middle up",
+                "disc, tipped up",
                 "testRod(20, 10, 0)",
                 "testFlat",
                 json!({"distance": 4, "way": "Higher or out"}),
-                "Middle: 4mm higher",
+                "Other side: 4mm higher, 5.71",
                 None,
             ),
             (
-                "disc, middle down",
+                "disc, tipped down",
                 "testRod(20, 10, 0)",
                 "testFlat",
                 json!({"distance": 4}),
-                "Middle: 4mm lower",
+                "Other side: 4mm lower, 5.71",
                 None,
             ),
             (
@@ -659,7 +663,7 @@ mod tests {
                 "hole off center",
                 "cut(testRod(20, 10, 0), op.makeCylinders(2 * mm, 40 * mm, { origins: move(testAxis.map(v => v * -10 * mm), unit(cross(testAxis, [0, 1, 0])), 0.01), xAxes: unit(cross([0, 1, 0], testAxis)), zAxes: testAxis }).results)",
                 "testFlat",
-                json!({"moves": "Outer"}),
+                json!({"moves": "Outer edge"}),
                 "something cut into it",
                 None,
             ),
@@ -827,6 +831,34 @@ mod tests {
                 "(f => [[f], [testLow(testEdges(f))]])(testAll(testPart).filter(f => testShape(f) === enums.Class.Cylinder).sort((a, b) => testBox(a)[3] - testBox(b)[3])[0])",
                 json!({"distance": 1}),
                 "Hole: 10mm wide here, 12mm",
+            ),
+            (
+                "solid cylinder",
+                "testRod(20, 30, 0)[0]",
+                ring,
+                json!({"distance": 8}),
+                "Other side: 8mm lower, 11.31",
+            ),
+            (
+                "solid cylinder, aimed",
+                "testRod(20, 30, 0)[0]",
+                ring,
+                json!({"distance": 8, "turn": 90}),
+                "Other side: 8mm lower, 11.31",
+            ),
+            (
+                "solid cylinder, dished",
+                "testRod(20, 30, 0)[0]",
+                "(f => [[f], testEdges(f)])(testTop(testPart))",
+                json!({"distance": 8}),
+                "Middle: 8mm lower",
+            ),
+            (
+                "a tube, one side",
+                "cut(testRod(20, 30, 0), testRod(12, 40, -5))[0]",
+                ring,
+                json!({"distance": 8, "moves": "One side"}),
+                "Other side: 8mm lower, 11.31",
             ),
             (
                 "the fountain",

@@ -29,7 +29,12 @@ const far = (things, direction, from) => Math.max(...things.map(thing => dot(tip
 
 const shapes = picked.map(shapeOf);
 if (shapes.some(shape => ![Plane, Cylinder, Cone].includes(shape))) ask("This only works on flat faces and round walls, not curvy ones");
-if (picked.length === 1 && shapes[0] === Plane && edgesOf(face).some(edge => shapeOf(edge) === Line && !isSeam(edge))) return tilt();
+if (picked.length === 1 && shapes[0] === Plane) {
+    const edges = edgesOf(face).filter(edge => !isSeam(edge)), cornered = edges.some(edge => shapeOf(edge) === Line);
+    // The solid top of a cylinder has no inner edge, so it tips over like any other flat face. Holding its edge dishes it.
+    const tips = settings.moves === "One side" || (edges.length === 1 && settings.moves === "Inner edge");
+    if (cornered || (hinge === undefined && tips)) return tilt(cornered);
+}
 if (picked.length === 1 && shapes[0] !== Cylinder && !(shapes[0] === Cone && hinge !== undefined && isSteep())) return rim();
 return draft();
 
@@ -39,16 +44,19 @@ function isSteep() {
     return Math.abs(dot(normalOf(face), z)) < Math.SQRT1_2;
 }
 
-// Tries it on a copy first. It worked if the copy is still healthy and hasn't lost any faces. `measure` gets the copy's
+// Tries it on a copy first. It worked if the copy is still healthy and what you picked still touches
+// the same faces. Breaking out the bottom touches a new one. `measure` gets the copy's
 // version of the face, if you want a number back instead of a yes.
 function works(change, measure) {
-    const before = list(find.faces([body]).faces), sick = ev.faults([body]).states.length;
+    const touching = (some, all) => some.map(one => [...new Set(edgesOf(one).flatMap(facesOn))].map(next => all.indexOf(next)).sort().join()).join(";");
+    const before = list(find.faces([body]).faces), met = touching(picked, before), sick = ev.faults([body]).states.length;
     let copy;
     try {
         [copy] = list(op.copy([body]).results);
         const after = list(find.faces([copy]).faces);
         change(faces => faces.map(one => after[before.indexOf(one)]));
-        const fine = list(find.faces([copy]).faces).length === before.length && ev.faults([copy]).states.length <= sick;
+        const fine = list(find.faces([copy]).faces).length === before.length && touching(picked.map(one => after[before.indexOf(one)]), after) === met
+            && ev.faults([copy]).states.length <= sick;
         return fine && (measure ? measure(after[before.indexOf(face)]) : true);
     } catch {
         return false;
@@ -69,63 +77,78 @@ function apply(now, build, word) {
     build(target)(faces => faces);
 }
 
-// One flat face, turned around the edge that stays.
-function tilt() {
-    if (hinge === undefined) wait("Now Shift+click the edge that should stay put");
-    if (!edgesOf(face).includes(hinge)) wait("That edge isn't on this face. Shift+click one that is.");
-    if (shapeOf(hinge) !== Line) ask("Pick a straight edge to stay put");
-    const line = ev.axes([hinge]), at = list(line.origins).slice(0, 3), along = unit(list(line.axes).slice(0, 3));
-    const normal = normalOf(face);
+// One flat face, turned around the edge that stays. A round one has no straight edge to turn around, so it turns around
+// the spot across from where it's aimed.
+function tilt(cornered) {
+    if (cornered) {
+        idle("moves", "turn");
+        if (hinge === undefined) wait("Now Shift+click the edge that should stay put");
+        if (!edgesOf(face).includes(hinge)) wait("That edge isn't on this face. Shift+click one that is.");
+        if (shapeOf(hinge) !== Line) ask("Pick a straight edge to stay put");
+    }
+    const normal = normalOf(face), axisOf = one => unit(list(ev.axes([one]).axes).slice(0, 3));
 
     // Level is square to the walls around the face, so a slope you already made can be changed or taken out again.
     // Rounded edges aren't walls, so look past them to the wall on the other side.
-    const isRounding = one => shapeOf(one) === Cylinder && Math.abs(dot(unit(list(ev.axes([one]).axes).slice(0, 3)), normal)) < 0.5;
+    const isRounding = one => ![Plane, Cylinder, Cone].includes(shapeOf(one)) || (shapeOf(one) === Cylinder && Math.abs(dot(axisOf(one), normal)) < 0.5);
     const beside = edgesOf(face).flatMap(facesOn).filter(one => one !== face);
-    const soft = beside.some(isRounding);
-    const around = beside.flatMap(one => isRounding(one) ? edgesOf(one).flatMap(facesOn).filter(next => next !== face && shapeOf(next) === Plane) : [one])
-        .filter(one => !soft || [Plane, Cylinder].includes(shapeOf(one)));
+    const around = beside.flatMap(one => isRounding(one) ? edgesOf(one).flatMap(facesOn).filter(next => next !== face && !isRounding(next)) : [one]);
     const flats = around.filter(one => shapeOf(one) === Plane).map(normalOf);
-    const rounds = around.filter(one => shapeOf(one) === Cylinder).map(one => unit(list(ev.axes([one]).axes).slice(0, 3)));
+    const rounds = around.filter(one => shapeOf(one) !== Plane).map(axisOf);
     const guesses = [...rounds, ...flats.flatMap((a, i) => flats.slice(i + 1).map(b => cross(a, b)).filter(c => Math.hypot(...c) > 1e-3).map(unit))];
     const fits = guess => flats.length + rounds.length === around.length && Math.abs(dot(guess, normal)) > 0.17
         && flats.every(one => Math.abs(dot(one, guess)) < 1e-6) && rounds.every(one => Math.hypot(...cross(one, guess)) < 1e-6);
     let up = guesses.find(fits) ?? normal;
     if (dot(up, normal) < 0) up = flip(up);
-    up = unit(move(up, along, -dot(up, along)));
 
-    let across = unit(cross(along, up)), width = far([face], across, at), behind = far([face], flip(across), at);
-    if (behind > width) [across, width, behind] = [flip(across), behind, width];
-    if (behind > 1e-6) ask("Some of this face is on the other side of that edge. Pick an edge along the outside.");
+    let at, across;
+    if (cornered) {
+        const line = ev.axes([hinge]), along = axisOf(hinge);
+        at = list(line.origins).slice(0, 3);
+        up = unit(move(up, along, -dot(up, along)));
+        across = unit(cross(along, up));
+        if (far([face], flip(across), at) > far([face], across, at)) across = flip(across);
+        if (far([face], flip(across), at) > 1e-6) ask("Some of this face is on the other side of that edge. Pick an edge along the outside.");
+    } else {
+        // Aimed at the front to begin with, and it goes around from there.
+        const front = Math.abs(up[1]) < 0.9 ? [0, -1, 0] : [0, 0, -1], start = unit(move(front, up, -dot(front, up)));
+        const aim = settings.turn * Math.PI / 180, side = cross(up, start);
+        across = start.map((v, i) => v * Math.cos(aim) + side[i] * Math.sin(aim));
+        at = tip(face, flip(across));
+    }
+    const width = far([face], across, at);
 
-    let slant = unit(cross(normal, along));
-    if (dot(slant, across) < 0) slant = flip(slant);
-    const now = Math.atan2(dot(slant, up), dot(slant, across)), goal = Math.atan2(target, width);
-    if (Math.abs(goal - now) < 1e-7) ask("It's already exactly like that. Change the distance.");
-    const spin = cross(across, up);
-    const turn = angle => {
-        const c = Math.cos(angle), s = Math.sin(angle);
+    // The way the face should point for any distance, and the turn that gets it there.
+    const facing = distance => { const angle = Math.atan2(distance, width); return up.map((v, i) => v * Math.cos(angle) - across[i] * Math.sin(angle)); };
+    const turn = aim => {
+        const axis = cross(normal, aim), s = Math.hypot(...axis), c = dot(normal, aim), spin = s < 1e-12 ? up : axis.map(v => v / s);
         const spun = v => { const side = cross(spin, v), k = dot(spin, v) * (1 - c); return v.map((n, i) => n * c + side[i] * s + spin[i] * k); };
         return [...spun([1, 0, 0]), 0, ...spun([0, 1, 0]), 0, ...spun([0, 0, 1]), 0, ...at.map((v, i) => v - spun(at)[i]), 1];
     };
-    const lean = distance => twins => op.transformFaces(twins([face]), turn(Math.atan2(distance, width) - now));
-    // Rounded edges slide around when the face tilts, so aim a bit past or short until the far side lands on the number.
+    if (Math.hypot(...cross(normal, facing(target))) < 1e-7) ask("It's already exactly like that. Change the distance.");
+
+    const lean = distance => twins => op.transformFaces(twins([face]), turn(facing(distance)));
+    // Rounded edges and leaning walls slide the far side around, so aim a bit past or short until it lands on the number.
     const drop = one => dot(tip(one, across).map((v, i) => v - tip(one, flip(across))[i]), up);
     let extra = 0;
-    for (let i = 0; soft && i < 6; i++) {
+    for (let i = 0; i < 6; i++) {
         const got = works(lean(target + extra), drop);
         if (got === false || Math.abs(target - got) < 1e-8) break;
         extra += target - got;
     }
     const sideways = Math.abs(up[2]) < 0.5, word = sideways ? (lower ? "in" : "out") : (lower ? "lower" : "higher");
-    apply(Math.tan(now) * width, distance => lean(distance + (distance === target ? extra : 0)), word);
+    const now = -dot(normal, across) / dot(normal, up) * width;
+    apply(way * now > 0 && way * now < way * target ? now : 0, distance => lean(distance + (distance === target ? extra : 0)), word);
 
     const run = dot(tip(face, across).map((v, i) => v - tip(face, flip(across))[i]), across);
     tell(settings.distance ? `Other side: ${say(drop(face))} ${word}, ${degrees(Math.atan2(drop(face), run))}\u00b0 slope` : "Level again");
+    if (settings.distance && edgesOf(face).filter(edge => !isSeam(edge)).length === 1) tell("Want a dish instead? Shift+click its edge.");
     return [body];
 }
 
 // One wall or a bunch of them, leaning in or out from the edge that stays.
 function draft() {
+    idle("moves", "turn");
     if (hinge === undefined) wait("Now Shift+click the edge that should stay put");
     const cap = facesOn(hinge).find(one => !picked.includes(one) && shapeOf(one) === Plane);
     if (!facesOn(hinge).some(one => picked.includes(one))) wait("That edge isn't on what you picked. Shift+click one that is.");
@@ -165,6 +188,8 @@ function sliced(done, middle, z) {
 
 // A disc or a ring, like the top of a rim. One edge stays and the other goes up or down.
 function rim() {
+    idle("turn");
+    if (hinge !== undefined) idle("moves");
     const kind = shapes[0], edges = edgesOf(face).filter(edge => !isSeam(edge)), circles = edges.filter(edge => shapeOf(edge) === Circle);
     if (!edges.length) ask("This only works on flat faces and round walls, not curvy ones");
     // The axis its edges share. `z` points out of the part.
@@ -178,11 +203,11 @@ function rim() {
         const outs = [x, y, flip(x), flip(y)].map(side => reach(edge, side, z, cross(z, side)));
         const top = reach(edge, z, x, y), bottom = -reach(edge, flip(z), x, y), radius = outs[0], near = Math.max(1e-6, radius * 1e-6);
         if (outs.some(out => Math.abs(out - radius) > near) || top - bottom > near) {
-            ask("This only works on whole, plain rings. This one has something cut into it.");
+            ask("This only works on whole, plain rings. This one has something cut into it. To tilt it flat, pick One side.");
         }
         return { edge, radius, height: (top + bottom) / 2 };
     }).sort((a, b) => a.radius - b.radius);
-    if (rings.length > 2) ask("This only works on whole, plain rings. This one has something cut into it.");
+    if (rings.length > 2) ask("This only works on whole, plain rings. This one has something cut into it. To tilt it flat, pick One side.");
     if (rings.length === 1) {
         // A disc or a point has no inner edge, so its middle counts as one.
         const [only] = rings, top = reach(face, z, x, y), bottom = -reach(face, flip(z), x, y);
@@ -193,7 +218,7 @@ function rim() {
     if (hinge !== undefined && !rings.some(ring => ring.edge === hinge)) wait("That edge isn't on this face. Shift+click one that is.");
 
     const other = ring => ring === inside ? outside : inside;
-    const staying = hinge === undefined ? other(settings.moves === "Inner" ? inside : outside) : rings.find(ring => ring.edge === hinge);
+    const staying = hinge === undefined ? other(settings.moves === "Inner edge" ? inside : outside) : rings.find(ring => ring.edge === hinge);
     const moving = other(staying);
     const name = ring => ring === outside ? "outer edge" : ring.radius ? "inner edge" : "middle";
     const goal = staying.height + target, change = goal - moving.height;
@@ -241,13 +266,13 @@ function rim() {
 
     // How to get the same thing without Knurlr.
     if (kind === Plane && change < 0 && moving.radius) {
-        tell(`By hand, that's a chamfer. Pick the ${name(moving)}, press B, then A. Go ${say(change)} down and ${say(width)} across.`);
+        teach(`It's a chamfer. Pick the ${name(moving)}, press B, then A. Go ${say(change)} down and ${say(width)} across.`);
     } else if (kind === Cone && settings.distance) {
         // Draft Face counts from standing straight up. Under 90 keeps the way it leans now, over 90 leans it the other way.
         const leans = outside.height > inside.height, will = (goal > staying.height) === (moving === outside);
         const angle = Math.round((leans === will ? 90 - slope : 90 + slope) * 100) / 100;
         const up = z[2] > 0.99999, height = at(0, staying.height)[2];
-        tell(`By hand, use Draft Face. The neutral face is any flat face level with the ${name(staying)}${up && height > 0 ? `, so ${say(height)} off the ground` : ""}. No flat face there? Make a pillar. Then type ${angle}\u00b0.`);
+        teach(`Use Draft Face. The neutral face is any flat face level with the ${name(staying)}${up && height > 0 ? `, so ${say(height)} off the ground` : ""}. No flat face there? Make a pillar. Then type ${angle}\u00b0.`);
     }
     return previewing ? sliced(done, origin, z) : done;
 }

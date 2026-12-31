@@ -9,10 +9,10 @@ button = "Slope"
 
 [[setting]]
 id = "moves"
-label = "On a rim, move this edge"
+label = "On a round top, move"
 type = "choice"
-options = ["Inner", "Outer"]
-default = "Inner"
+options = ["Inner edge", "Outer edge", "One side"]
+default = "Inner edge"
 
 [[setting]]
 id = "way"
@@ -34,6 +34,17 @@ default = 10
 mm = { default = 10, picks = [1, 2, 5, 10, 15, 20, 25, 50, 75, 100, 150, 200] }
 cm = { default = 1, picks = [0.5, 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30] }
 in = { default = 1, picks = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 18] }
+
+# Round tops have no straight edge to go by, so this says which way they lean.
+[[setting]]
+id = "turn"
+label = "Aim it"
+type = "number"
+unit = "\u00b0"
+min = 0
+max = 360
+step = 5
+default = 0
 
 # Starts on whatever your Plasticity document uses.
 [[setting]]

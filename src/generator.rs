@@ -163,6 +163,8 @@ impl Generator {
         script += &format!(
             "const settings = {};\nconst __told = [];\nconst tell = message => __told.push(message);\n\
              const __warned = [];\nconst warn = message => __warned.push(message);\n\
+             const __taught = [];\nconst teach = message => __taught.push(message);\n\
+             const __idle = [];\nconst idle = (...ids) => __idle.push(...ids);\n\
              const ask = message => {{ throw new Error(\"Knurlr: \" + message); }};\nconst wait = message => {{ throw new Error(\"Knurlr waits: \" + message); }};\nconst __bodies = Array.from((() => {{\n{body}\n}})());\n",
             Value::Object(values.clone())
         );
