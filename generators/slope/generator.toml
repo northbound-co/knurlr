@@ -4,22 +4,22 @@ made_for = "27.1.0-beta8"
 uses = ["fasteners.js", "walls.js"]
 # Works on what's selected in Plasticity instead of making a new part.
 edits = true
-works_on = "round flat or sloped face"
+works_on = "flat face or round wall"
 button = "Slope"
 
 [[setting]]
 id = "moves"
-label = "Move this edge"
+label = "On a rim, move this edge"
 type = "choice"
 options = ["Inner", "Outer"]
 default = "Inner"
 
 [[setting]]
 id = "way"
-label = "So it sits"
+label = "So the other side goes"
 type = "choice"
-options = ["Lower", "Higher"]
-default = "Lower"
+options = ["Lower or in", "Higher or out"]
+default = "Lower or in"
 
 [[setting]]
 id = "distance"

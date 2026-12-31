@@ -5,7 +5,7 @@ One-click part generators for [Plasticity](https://www.plasticity.xyz/). Pick yo
 ![Knurlr showing an M3 socket head screw](https://raw.githubusercontent.com/northbound-co/knurlr/main/assets/screenshot.jpg)
 
 - **Screw** makes metric screws from M2 to M12.
-- **Slope** tilts a round face, like the top of a rim. One edge stays put, you say how far down or up the other one goes, and it tells you how to do the same thing by hand.
+- **Slope** is Plasticity's Draft without the homework. Click a flat face, a rim or some walls, Shift+click the edge that stays put, and say how far the other side goes. Too far? It tells you the most that works.
 - **Threads** cuts threads into your own model. Select a round wall in Plasticity: pegs get bolt threads, holes get tapped.
 
 ## Getting it (Windows)

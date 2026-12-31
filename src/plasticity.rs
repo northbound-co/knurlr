@@ -539,7 +539,7 @@ mod tests {
                 "flat rim, inner up",
                 "testRim(0)",
                 "testFlat",
-                json!({"distance": 2, "way": "Higher"}),
+                json!({"distance": 2, "way": "Higher or out"}),
                 "2mm higher",
                 Some((49.0, 11.0)),
             ),
@@ -571,7 +571,7 @@ mod tests {
                 "sloped rim, over the top",
                 "testRim(1)",
                 "testCone",
-                json!({"distance": 1, "way": "Higher"}),
+                json!({"distance": 1, "way": "Higher or out"}),
                 "1mm higher",
                 Some((49.0, 10.0)),
             ),
@@ -603,7 +603,7 @@ mod tests {
                 "disc, outer up",
                 "testRod(20, 10, 0)",
                 "testFlat",
-                json!({"moves": "Outer", "distance": 4, "way": "Higher"}),
+                json!({"moves": "Outer", "distance": 4, "way": "Higher or out"}),
                 "4mm higher",
                 Some((20.0, 14.0)),
             ),
@@ -611,7 +611,7 @@ mod tests {
                 "disc, middle up",
                 "testRod(20, 10, 0)",
                 "testFlat",
-                json!({"distance": 4, "way": "Higher"}),
+                json!({"distance": 4, "way": "Higher or out"}),
                 "Middle: 4mm higher",
                 None,
             ),
@@ -644,7 +644,7 @@ mod tests {
                 "op.extrude(op.makeSheetPolygons(20 * mm, 4, { origins: [0, 0, 0], xAxes: [1, 0, 0], zAxes: [0, 0, 1] }).results, [0, 0, 1], { distances: 10 * mm }).results",
                 "testFlat",
                 json!({}),
-                "only works on round faces",
+                "Shift+click the edge",
                 None,
             ),
             (
@@ -652,7 +652,7 @@ mod tests {
                 "testRod(20, 10, 0)",
                 "(b => list(find.faces(b).faces).find(f => ev.geometryClasses([f]).classes[0] === enums.Class.Cylinder))",
                 json!({}),
-                "only works on flat faces",
+                "Shift+click the edge",
                 None,
             ),
             (
@@ -679,9 +679,10 @@ mod tests {
                 values.extend(changes.as_object().unwrap().clone());
                 let script = generator.script(&values).unwrap()
                     .replace("selection.faces", "testFaces")
+                    .replace("selection.edges", "[]")
                     .replacen("const settings =", &format!("const testAxis = {axis};\n{frame}const testPart = {part};\nconst testFaces = [{pick}(testPart)];\nconst settings ="), 1);
                 for sliced in [true, false] {
-                    let mut script = script.replace("if (previewing)", &format!("if ({sliced})"));
+                    let mut script = script.replace("previewing ?", &format!("{sliced} ?"));
                     if let (Some((radius, _)), false) = (lands, sliced) {
                         script += &format!(
                             "tell('edges at ' + list(find.edges(__bodies).edges).filter(e => ev.geometryClasses([e]).classes[0] === enums.Class.Circle && Math.abs(ev.radii([e]).radii[0] - {radius} * mm) < 1e-7).map(e => (dot(list(ev.axes([e]).origins), testAxis) / mm).toFixed(3)).join(' ') + ' faces ' + list(find.faces(__bodies).faces).length + '/' + __before);"
@@ -707,6 +708,165 @@ mod tests {
                         wrong.push(format!("{pose} {name}: {said}"));
                     }
                 }
+            }
+        }
+        assert!(wrong.is_empty(), "These came out wrong: {wrong:#?}");
+    }
+
+    /// Tilts flat faces and drafts walls, then measures them. The rim is a real fountain's, which is what
+    /// Slope was made for. Needs Plasticity open.
+    #[test]
+    #[ignore]
+    fn flat_faces_walls_and_the_fountain_slope_too() {
+        use super::Problem;
+        use crate::generator::load_all;
+        use serde_json::json;
+        let frame = "const testShape = t => ev.geometryClasses([t]).classes[0], testBox = t => list(ev.boxes([t]).bboxes);\n\
+             const testNormal = f => list(ev.facesNormals([f], list(ev.facesInteriorPoints([f]).uvs), [0]).normals);\n\
+             const testAll = b => list(find.faces([b]).faces), testEdges = t => list(find.edges([t]).edges);\n\
+             const testPrism = pts => { const [w] = op.makePolylines([...pts, pts[0]].flatMap(p => [p[0] * mm, p[1] * mm, 0])).results; return op.extrude(sketch({ origins: [0, 0, 0], xAxes: axes.X, zAxes: axes.Z }, w).results, axes.Z, { distances: 20 * mm }).results[0]; };\n\
+             const testRod = (r, h, z) => op.makeCylinders(r * mm, h * mm, level(z * mm)).results;\n\
+             const testBlock = () => testPrism([[-20, -15], [20, -15], [20, 15], [-20, 15]]);\n\
+             const testTop = b => testAll(b).filter(f => testShape(f) === enums.Class.Plane && testNormal(f)[2] > 0.7).sort((a, b) => testBox(b)[5] - testBox(a)[5])[0];\n\
+             const testFront = es => es.filter(e => testShape(e) === enums.Class.Line).sort((a, b) => testBox(a)[1] + testBox(a)[4] - testBox(b)[1] - testBox(b)[4])[0];\n\
+             const testLow = es => es.filter(e => testBox(e)[5] - testBox(e)[2] < 1e-6).sort((a, b) => testBox(a)[2] - testBox(b)[2])[0];\n\
+             const testWalls = b => testAll(b).filter(f => Math.abs(testNormal(f)[2]) < 0.3);\n\
+             const testRim = () => { const b = cut(cut(testRod(5846.444, 910.583, 0), testRod(4934.004, 1000, -1)), testRod(5264.204, 688.893, -1)); return op.fillet(testEdges(testTop(b[0])).sort((a, b) => testBox(b)[3] - testBox(a)[3])[0], 127 * mm).results[0]; };\n";
+        let top = "[[testTop(testPart)], [testFront(testEdges(testTop(testPart)))]]";
+        let walls = "[testWalls(testPart), [testLow(testEdges(testPart))]]";
+        let ring = "[[testTop(testPart)], []]";
+        // What to build, what to click, the settings, and what it should say.
+        let cases = [
+            (
+                "box, lower",
+                "testBlock()",
+                top,
+                json!({"distance": 5}),
+                "5mm lower, 9.46",
+            ),
+            (
+                "box, higher",
+                "testBlock()",
+                top,
+                json!({"distance": 5, "way": "Higher or out"}),
+                "5mm higher",
+            ),
+            (
+                "box, too far",
+                "testBlock()",
+                top,
+                json!({"distance": 60}),
+                "It can go about 19.99mm lower",
+            ),
+            (
+                "hexagon",
+                "testPrism([0, 1, 2, 3, 4, 5].map(i => [18 * Math.sin((i + 0.5) * Math.PI / 3), 18 * Math.cos((i + 0.5) * Math.PI / 3)]))",
+                top,
+                json!({"distance": 5}),
+                "5mm lower",
+            ),
+            (
+                "L shape",
+                "testPrism([[-20, -15], [20, -15], [20, 0], [0, 0], [0, 15], [-20, 15]])",
+                top,
+                json!({"distance": 5}),
+                "5mm lower",
+            ),
+            (
+                "hole through it",
+                "cut([testBlock()], testRod(5, 40, -5))[0]",
+                top,
+                json!({"distance": 5}),
+                "5mm lower",
+            ),
+            (
+                "rounded top",
+                "(() => { const b = testBlock(); return op.fillet(testEdges(testTop(b)), 1.5 * mm).results[0]; })()",
+                top,
+                json!({"distance": 5}),
+                "5mm lower",
+            ),
+            (
+                "no edge yet",
+                "testBlock()",
+                "[[testTop(testPart)], []]",
+                json!({"distance": 5}),
+                "Shift+click the edge",
+            ),
+            (
+                "every wall, in",
+                "testBlock()",
+                walls,
+                json!({"distance": 2}),
+                "2mm in, 5.71",
+            ),
+            (
+                "every wall, out",
+                "testBlock()",
+                walls,
+                json!({"distance": 2, "way": "Higher or out"}),
+                "2mm out",
+            ),
+            (
+                "every wall, too far",
+                "testBlock()",
+                walls,
+                json!({"distance": 80}),
+                "It can go about 14.99mm in",
+            ),
+            (
+                "peg",
+                "join(testRod(20, 4, -4), testRod(5, 20, 0))[0]",
+                "(f => [[f], [testLow(testEdges(f))]])(testAll(testPart).filter(f => testShape(f) === enums.Class.Cylinder).sort((a, b) => testBox(a)[3] - testBox(b)[3])[0])",
+                json!({"distance": 1}),
+                "Peg: 10mm wide here, 8mm",
+            ),
+            (
+                "hole",
+                "cut(testRod(15, 20, 0), testRod(5, 40, -5))[0]",
+                "(f => [[f], [testLow(testEdges(f))]])(testAll(testPart).filter(f => testShape(f) === enums.Class.Cylinder).sort((a, b) => testBox(a)[3] - testBox(b)[3])[0])",
+                json!({"distance": 1}),
+                "Hole: 10mm wide here, 12mm",
+            ),
+            (
+                "the fountain",
+                "testRim()",
+                ring,
+                json!({"distance": 2, "units": "in"}),
+                "Inner edge: 2in lower",
+            ),
+            (
+                "the fountain, too far",
+                "testRim()",
+                ring,
+                json!({"distance": 30, "units": "in"}),
+                "The inner edge can go about 8.76in lower",
+            ),
+        ];
+        let generator = load_all()
+            .unwrap()
+            .into_iter()
+            .find(|found| found.name == "Slope")
+            .unwrap();
+        let mut wrong = Vec::new();
+        for (name, part, pick, changes, expected) in cases {
+            let mut values = generator.defaults();
+            values.extend(changes.as_object().unwrap().clone());
+            let script = generator
+                .script(&values)
+                .unwrap()
+                .replace("selection.faces", "testFaces")
+                .replace("selection.edges", "testHeld")
+                .replacen("const settings =", &format!("{frame}const testPart = {part};\nconst [testFaces, testHeld] = {pick};\nconst settings ="), 1);
+            let said = match patiently(&script) {
+                Ok(model) if model.faults > 0 => format!("{} faults", model.faults),
+                Ok(model) => [model.told, model.warned].concat().join(" | "),
+                Err(Problem::Asked(why)) => why,
+                Err(problem) => format!("{problem:?}"),
+            };
+            println!("{name}: {said}");
+            if !said.contains(expected) {
+                wrong.push(format!("{name}: {said}"));
             }
         }
         assert!(wrong.is_empty(), "These came out wrong: {wrong:#?}");
