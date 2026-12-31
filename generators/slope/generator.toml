@@ -38,7 +38,7 @@ in = { default = 1, picks = [0.25, 0.5, 1, 2, 3, 4, 5, 6, 8, 10, 12, 18] }
 # Round tops have no straight edge to go by, so this says which way they lean.
 [[setting]]
 id = "turn"
-label = "Aim it"
+label = "Rotate draft angle"
 type = "number"
 unit = "\u00b0"
 min = 0

@@ -45,6 +45,18 @@ enum Link {
     Down,
 }
 
+/// A slider you're holding on to.
+#[derive(Clone)]
+struct Grip {
+    id: String,
+    /// Where the mouse was last.
+    from: Pixels,
+    /// How far the dot has fallen behind the mouse, from going slow.
+    behind: Pixels,
+    /// You've held Shift, so it stops at finer numbers until you let go.
+    fine: bool,
+}
+
 struct Picture {
     image: Arc<RenderImage>,
     size: (usize, usize),
@@ -84,7 +96,7 @@ pub struct Knurlr {
     /// Where the preview is on screen.
     stage: Bounds<Pixels>,
     /// The setting whose slider you're holding.
-    sliding: Option<String>,
+    sliding: Option<Grip>,
     /// Where each slider is on screen.
     tracks: HashMap<String, Bounds<Pixels>>,
     /// The setting whose dropdown is open.
@@ -301,8 +313,8 @@ impl Knurlr {
         self.preview(cx);
     }
 
-    /// Sets a number from its slider or dropdown instead of its text field.
-    fn put(&mut self, id: &str, to: f64, window: &mut Window, cx: &mut Context<Self>) {
+    /// Sets a number from its slider or dropdown instead of its text field. `fine` stops five times as often.
+    fn put(&mut self, id: &str, to: f64, fine: bool, window: &mut Window, cx: &mut Context<Self>) {
         let settings = &self.generators[self.current].settings;
         let Some(index) = settings.iter().position(|setting| setting.id == id) else {
             return;
@@ -312,6 +324,7 @@ impl Knurlr {
         else {
             return;
         };
+        let step = if fine { step / 5. } else { *step };
         let to = (min + ((to - min) / step).round() * step).clamp(*min, *max);
         let value: Value = ((to * 1000.0).round() / 1000.0).into();
         if self.values.get(id) == Some(&value) {
@@ -689,18 +702,61 @@ impl Knurlr {
         )
     }
 
-    /// Moves a slider to wherever the mouse is.
-    fn slide(
+    /// Takes hold of a slider. The dot jumps to the mouse, unless you're holding Shift to nudge it from where it is.
+    fn grab(
         &mut self,
         id: &str,
-        mouse: Point<Pixels>,
+        mouse: Pixels,
+        slow: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(track) = self.tracks.get(id) else {
+        let Some(track) = self.tracks.get(id).copied() else {
             return;
         };
-        let place = ((mouse.x - track.left()) / track.size.width).clamp(0., 1.) as f64;
+        let settings = &self.generators[self.current].settings;
+        let place = settings
+            .iter()
+            .find(|setting| setting.id == id)
+            .and_then(|setting| match &setting.kind {
+                Kind::Number { min, max, .. } => {
+                    let value = self.values.get(id).and_then(Value::as_f64)?;
+                    Some(((value - min) / (max - min)).clamp(0., 1.) as f32)
+                }
+                _ => None,
+            });
+        let behind = match place {
+            Some(place) if slow => mouse - track.left() - track.size.width * place,
+            _ => px(0.),
+        };
+        self.sliding = Some(Grip {
+            id: id.to_owned(),
+            from: mouse,
+            behind,
+            fine: slow,
+        });
+        if !slow {
+            self.slide(mouse, false, window, cx);
+        }
+    }
+
+    /// Moves the slider you're holding along with the mouse, or at a tenth of the speed while you hold Shift.
+    fn slide(&mut self, mouse: Pixels, slow: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(grip) = &mut self.sliding else {
+            return;
+        };
+        if slow {
+            grip.behind += (mouse - grip.from) * 0.9;
+            grip.fine = true;
+        }
+        grip.from = mouse;
+        let Grip {
+            id, behind, fine, ..
+        } = grip.clone();
+        let Some(track) = self.tracks.get(&id) else {
+            return;
+        };
+        let place = ((mouse - behind - track.left()) / track.size.width).clamp(0., 1.) as f64;
         let settings = &self.generators[self.current].settings;
         let kind = settings
             .iter()
@@ -708,7 +764,7 @@ impl Knurlr {
             .map(|setting| &setting.kind);
         if let Some(Kind::Number { min, max, .. }) = kind {
             let to = min + (max - min) * place;
-            self.put(id, to, window, cx);
+            self.put(&id, to, fine, window, cx);
         }
     }
 
@@ -842,8 +898,8 @@ impl Knurlr {
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                                this.sliding = Some(hold.clone());
-                                this.slide(&hold, event.position, window, cx);
+                                let slow = event.modifiers.shift;
+                                this.grab(&hold, event.position.x, slow, window, cx);
                             }),
                         )
                         .child(look::slider(place))
@@ -889,7 +945,7 @@ impl Knurlr {
                             })
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.menu = None;
-                                this.put(&id, pick, window, cx);
+                                this.put(&id, pick, false, window, cx);
                                 cx.notify();
                             }))
                             .child(look::readout(plain(&pick.into()), 18.))
@@ -1257,8 +1313,8 @@ impl Render for Knurlr {
                     if this.drag.take().is_some() | this.sliding.take().is_some() {
                         cx.notify();
                     }
-                } else if let Some(id) = this.sliding.clone() {
-                    this.slide(&id, event.position, window, cx);
+                } else if this.sliding.is_some() {
+                    this.slide(event.position.x, event.modifiers.shift, window, cx);
                 } else if let Some((last, true)) = this.drag {
                     let (right, up) = this.in_radii(event.position - last);
                     this.camera.pan[0] += right / this.camera.zoom;
